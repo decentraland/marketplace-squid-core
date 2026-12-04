@@ -24,7 +24,8 @@ export function createAccount(
     uniqueCollectors: [],
     uniqueCollectorsTotal: 0,
     totalCurations: 0,
-    isCommitteeMember: false,
+    // Unknown until the committee sets it: the subgraph leaves it null on a new account.
+    isCommitteeMember: null,
     network,
   });
 }

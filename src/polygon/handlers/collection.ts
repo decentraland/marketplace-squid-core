@@ -1,3 +1,4 @@
+import { optionalText, toAsciiLowerCase } from "../../common/utils/text";
 import { Network } from "@dcl/schemas";
 import { getURNForCollectionV2 } from "../../common/utils/network";
 import { createOrLoadAccount } from "../../common/modules/account";
@@ -111,7 +112,7 @@ export const handleCollectionCreation = async (
       reviewedAt: timestamp,
       searchIsStoreMinter: false,
       searchIsMarketplaceV3Minter: false,
-      searchText: name.toLowerCase(),
+      searchText: toAsciiLowerCase(name),
       baseURI,
       chainId,
       usedCredits,
@@ -486,14 +487,12 @@ export async function handleAddItem(
   item.price = contractItem.price;
   item.beneficiary = contractItem.beneficiary;
   //   item.beneficiary = contractItem.beneficiary.toHexString();
-  item.contentHash = contractItem.contentHash;
+  item.contentHash = optionalText(contractItem.contentHash);
   item.rawMetadata = contractItem.metadata;
-  //   console.log("getting is approved");
-  //   item.searchIsCollectionApproved = await collectionContract.isApproved();
-  //   console.log(
-  //     "item.searchIsCollectionApproved: ",
-  //     item.searchIsCollectionApproved
-  //   );
+  // The subgraph reads the collection's isApproved() at this block. The collection's own value costs
+  // no call. It can be ahead of this block only when a later SetApproved of this batch changes the
+  // approval, and that SetApproved then sets it on this item too.
+  item.searchIsCollectionApproved = collection.isApproved;
   const baseURI = collection.baseURI;
   const chainId = collection.chainId.toString();
 
@@ -576,10 +575,11 @@ export function handleRescueItem(
   const item = items.get(id);
   let isNewContent = false;
   if (item) {
+    // A stored null against an empty hash counts as new content, as in the subgraph.
     isNewContent = item.contentHash != event._contentHash;
 
     item.rawMetadata = event._metadata;
-    item.contentHash = event._contentHash;
+    item.contentHash = optionalText(event._contentHash);
 
     let metadata = buildItemMetadata(item, metadatas, wearables, emotes);
 
@@ -607,9 +607,13 @@ export function handleRescueItem(
   }
 
   const blockWhereRescueItemsStarted = getBlockWhereRescueItemsStarted();
-  if (isNewContent && BigInt(block.height) >= blockWhereRescueItemsStarted) {
-    // @TODO check this out
-    // Create curation
+  const height = BigInt(block.height);
+  // As the subgraph does: a rescue with new content is a curation, and so is every rescue in the
+  // block where rescues started.
+  if (
+    (isNewContent && height > blockWhereRescueItemsStarted) ||
+    height === blockWhereRescueItemsStarted
+  ) {
     const curator = getCurator(transaction);
     if (curator) {
       let curationId = getCurationId(
@@ -785,9 +789,17 @@ export async function handleIssue(
 }
 
 /**
+ * Selectors of the transactions that carry a committee member's signed executeMetaTransaction:
+ * forwardMetaTx(address,bytes), sponsoredCallV2(address,bytes,bytes32,bytes32,bytes32) and
+ * executeMetaTransaction(address,bytes,bytes32,bytes32,uint8) itself, which the committee's relayer
+ * sends directly. These are the subgraph's own, with manageCollection's.
+ */
+const META_TRANSACTION_SELECTORS = ["0x07bd3522", "0xad718d2a", "0x0c53c51c"];
+
+/**
  * The committee member who reviewed a collection or an item in this transaction: the sender of
- * manageCollection, or the signer of the meta transaction forwardMetaTx relays. Undefined for any
- * other transaction, which records no curation. The batch reads its account up front by this, so
+ * manageCollection, or the signer of the executeMetaTransaction the transaction carries. Undefined for
+ * any other transaction, which records no curation. The batch reads its account up front by this, so
  * the curation adds to the stored account instead of replacing it with a new one.
  */
 export function getCurator(transaction: {
@@ -797,13 +809,10 @@ export function getCurator(transaction: {
   const txInput = transaction.input;
   // manageCollection(address,address,address,bytes[]) selector
   if (txInput.startsWith("0x81c9308e")) return transaction.from;
-  // forwardMetaTx(address _target, bytes calldata _data) selector
-  if (txInput.startsWith("0x07bd3522")) {
-    // executeMetaTransaction(address,bytes,bytes32,bytes32,uint8) selector
-    const index = BigInt(txInput.indexOf("0c53c51c"));
-
-    // Sender is the first parameter of the executeMetaTransaction
-    return "0x" + txInput.substr(+(index + BigInt(32)).toString(), 40);
+  if (META_TRANSACTION_SELECTORS.some((selector) => txInput.startsWith(selector))) {
+    // The signer is executeMetaTransaction's first parameter, the word after its selector.
+    const index = txInput.indexOf("0c53c51c");
+    return "0x" + txInput.substr(index + 32, 40);
   }
   return undefined;
 }
@@ -815,9 +824,11 @@ export function handleSetApproved(
   block: Block,
   log: Log & { transactionHash: string },
   transaction: Transaction & { input: string },
-  storedData: PolygonStoredData
+  storedData: PolygonStoredData,
+  inMemoryData: PolygonInMemoryState
 ): void {
   const { collections, items, accounts } = storedData;
+  const { curations } = inMemoryData;
   const collection = collections.get(collectionAddress);
   const timestamp = BigInt(block.timestamp / 1000);
 
@@ -855,8 +866,9 @@ export function handleSetApproved(
   //   collection.save();
 
   const rescueBlock = getBlockWhereRescueItemsStarted();
-  if (block.height > rescueBlock) {
-    // Create curation
+  // Before rescues existed, the committee's review of a collection is its curation, as in the
+  // subgraph. From then on, each rescued item is one instead (handleRescueItem).
+  if (BigInt(block.height) < rescueBlock) {
     const curator = getCurator(transaction);
     if (curator) {
       const curationId = getCurationId(
@@ -878,15 +890,9 @@ export function handleSetApproved(
       curation.txHash = Buffer.from(transaction.hash.slice(2), "hex");
       curation.timestamp = timestamp;
 
-      //   curation.save();
+      curations.set(curationId, curation);
 
       // Increase total curations
-      //   const account = createOrLoadAccount(
-      //     accounts,
-      //     curator,
-      //     ModelNetwork.polygon
-      //   );
-
       // hack since in ETH we dont have this field
       if (
         curatorAccount.totalCurations !== undefined &&

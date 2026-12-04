@@ -1,8 +1,22 @@
 import { createAccount } from "../../common/modules/account";
-import { Account, Item, NFT, Network, SaleType } from "../../model";
+import { getOwner } from "../../common/utils/nft";
+import {
+  Account,
+  AccountsDayData,
+  Item,
+  NFT,
+  Network,
+  SaleType,
+} from "../../model";
 import type { Block, Context } from "../processor";
 import type { PolygonInMemoryState, PolygonStoredData } from "../types";
+import { getOrCreateAccountsDayData } from "./accountsDayData";
 import { loadAccount, trackSale } from "./analytics";
+
+jest.mock("../../common/utils/nft", () => ({
+  ...jest.requireActual("../../common/utils/nft"),
+  getOwner: jest.fn(),
+}));
 
 const FEES_COLLECTOR = "0x0000000000000000000000000000000000000fee";
 
@@ -135,6 +149,148 @@ describe("trackSale", () => {
       expect(creator).toBe(stored);
       expect(creator?.earned).toBe(BigInt(600));
       expect(creator?.primarySales).toBe(4);
+    });
+  });
+
+  describe("when a sale is tracked", () => {
+    const TRANSAK = "0xed038688ecf1193f8d9717eb3930f0bf0d745cb4";
+    const RECEIVER = "0x0000000000000000000000000000000000000d0d";
+    const TIMESTAMP = BigInt(1_700_000_000);
+    const DAY = TIMESTAMP / BigInt(86400);
+
+    let accounts: Map<string, Account>;
+    let accountsDayDatas: Map<string, AccountsDayData>;
+    let storedDayDatas: Map<string, AccountsDayData>;
+    let item: Item;
+    let ctx: Context;
+
+    const track = (buyer: string) =>
+      trackSale(
+        ctx,
+        { height: 1, timestamp: 1_700_000_000_000 } as unknown as Block,
+        {
+          counts: new Map(),
+          nfts: new Map([
+            [
+              `${COLLECTION}-1`,
+              new NFT({
+                id: `${COLLECTION}-1`,
+                contractAddress: COLLECTION,
+                tokenId: BigInt(1),
+                category: "wearable" as NFT["category"],
+                sales: 0,
+                volume: BigInt(0),
+              }),
+            ],
+          ]),
+          items: new Map([[item.id, item]]),
+          accounts,
+          analytics: new Map(),
+          itemDayDatas: new Map(),
+          accountsDayDatas,
+        } as unknown as PolygonStoredData,
+        { sales: new Map() } as unknown as PolygonInMemoryState,
+        SaleType.mint,
+        buyer,
+        CREATOR,
+        CREATOR,
+        item.id,
+        `${COLLECTION}-1`,
+        BigInt(100),
+        BigInt(0),
+        FEES_COLLECTOR,
+        BigInt(0),
+        TIMESTAMP,
+        "0xtx"
+      );
+
+    beforeEach(() => {
+      accounts = new Map();
+      accountsDayDatas = new Map();
+      storedDayDatas = new Map();
+      item = new Item({
+        id: `${COLLECTION}-0`,
+        creator: CREATOR,
+        beneficiary: CREATOR,
+        rarity: "unique",
+        blockchainId: BigInt(0),
+        collection: { id: COLLECTION } as Item["collection"],
+        sales: 0,
+        volume: BigInt(0),
+        uniqueCollectors: [],
+        uniqueCollectorsTotal: 0,
+      });
+      const get = jest.fn(async (_: unknown, id: string) =>
+        storedDayDatas.get(id)
+      );
+      ctx = { store: { get } } as unknown as Context;
+    });
+
+    afterEach(() => {
+      jest.resetAllMocks();
+    });
+
+    describe("and a third party pays for the item it sends to someone else", () => {
+      beforeEach(async () => {
+        (getOwner as jest.Mock).mockResolvedValueOnce(RECEIVER);
+        await track(TRANSAK);
+      });
+
+      it("should credit the purchase to the receiver's account", () => {
+        expect(accounts.get(`${RECEIVER}-POLYGON`)).toEqual(
+          expect.objectContaining({
+            purchases: 1,
+            spent: BigInt(100),
+            creatorsSupported: [CREATOR],
+            uniqueAndMythicItems: [item.id],
+          })
+        );
+      });
+
+      it("should not credit the purchase to the payer", () => {
+        expect(accounts.has(`${TRANSAK}-POLYGON`)).toBe(false);
+      });
+
+      it("should count the receiver among the creator's collectors", () => {
+        expect(accounts.get(`${CREATOR}-POLYGON`)?.uniqueCollectors).toEqual([
+          RECEIVER,
+        ]);
+      });
+
+      it("should count the receiver among the item's collectors", () => {
+        expect(item.uniqueCollectors).toEqual([RECEIVER]);
+      });
+
+      it("should credit the purchase to the receiver's day", () => {
+        expect(accountsDayDatas.get(`${DAY}-${RECEIVER}`)?.purchases).toBe(1);
+      });
+    });
+
+    describe("and the buyer and the creator already have that day stored by an earlier batch", () => {
+      beforeEach(async () => {
+        const buyerDay = getOrCreateAccountsDayData(new Map(), TIMESTAMP, BUYER);
+        buyerDay.purchases = 22;
+        buyerDay.spent = BigInt(2200);
+        storedDayDatas.set(buyerDay.id, buyerDay);
+        const creatorDay = getOrCreateAccountsDayData(
+          new Map(),
+          TIMESTAMP,
+          CREATOR
+        );
+        creatorDay.sales = 5;
+        storedDayDatas.set(creatorDay.id, creatorDay);
+        await track(BUYER);
+      });
+
+      it("should add the purchase to the buyer's stored day", () => {
+        expect(accountsDayDatas.get(`${DAY}-${BUYER}`)).toEqual(
+          expect.objectContaining({ purchases: 23, spent: BigInt(2300) })
+        );
+      });
+
+      it("should add the sale to the creator's stored day", () => {
+        expect(accountsDayDatas.get(`${DAY}-${CREATOR}`)?.sales).toBe(6);
+      });
     });
   });
 });

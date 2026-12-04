@@ -1030,7 +1030,8 @@ run(dataSource, db, async (simpleCtx) => {
             counts,
             mints,
             nfts,
-            tokenURIs
+            tokenURIs,
+            log.transaction?.from
           );
         } else {
           handleTransfer(

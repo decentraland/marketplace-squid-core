@@ -1,4 +1,4 @@
-import { Collection, Item, NFT } from "../../model";
+import { Collection, Item, Mint, NFT } from "../../model";
 import { handleTransferWearableV1 } from "./nft";
 
 const COLLECTION = "0xd35147be6401dcb20811f2104c33de8e97ed6818";
@@ -73,5 +73,50 @@ describe("when a V1 wearable is transferred", () => {
     it("should link the NFT to the loaded collection", () => {
       expect(nfts.get(NFT_ID)?.collection).toBe(loaded);
     });
+  });
+});
+
+describe("when a V1 wearable is minted", () => {
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  const SENDER = "0x0000000000000000000000000000000000000c0c";
+
+  let mints: Map<string, Mint>;
+  let item: Item;
+
+  beforeEach(() => {
+    const collection = new Collection({ id: COLLECTION });
+    mints = new Map();
+    item = new Item({
+      id: ITEM_ID,
+      collection,
+      urn: "urn",
+      blockchainId: BigInt(0),
+      available: BigInt(10),
+      totalSupply: BigInt(0),
+    });
+    handleTransferWearableV1(
+      block,
+      COLLECTION,
+      { from: ZERO, to: TO, tokenId: TOKEN_ID } as never,
+      new Map([[COLLECTION, collection]]),
+      new Map([[ITEM_ID, item]]),
+      new Map(),
+      new Map(),
+      new Map(),
+      new Map(),
+      new Map(),
+      mints,
+      new Map(),
+      new Map([[`${COLLECTION}-${TOKEN_ID}`, "dcl://halloween_2019/funny_skull_mask/7"]]),
+      SENDER
+    );
+  });
+
+  it("should record the transaction's sender as the minter, not the zero address", () => {
+    expect(mints.get(NFT_ID)?.minter).toBe(SENDER);
+  });
+
+  it("should record the beneficiary as the address alone", () => {
+    expect(mints.get(NFT_ID)?.beneficiary).toBe(TO);
   });
 });

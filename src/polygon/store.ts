@@ -72,7 +72,6 @@ export const getStoredData = async (
     nfts,
     analytics,
     itemDayDatas,
-    accountsDayDatas,
     counts,
     collections,
     bids,
@@ -108,13 +107,6 @@ export const getStoredData = async (
     // ItemDayDatas
     findInChunks([...itemDayDataIds], (chunk) =>
       ctx.store.findBy(ItemsDayData, {
-        id: In(chunk),
-      })
-    ).then(toMapById),
-
-    // AccountsDayDatas
-    findInChunks([...analyticsIds], (chunk) =>
-      ctx.store.findBy(AccountsDayData, {
         id: In(chunk),
       })
     ).then(toMapById),
@@ -237,6 +229,10 @@ export const getStoredData = async (
       network: ModelNetwork.POLYGON,
     })
   ).then(toMapById);
+
+  // An account's day is keyed by its address, which for a buyer paid for by a third party is known
+  // only once the sale reads the NFT's owner. trackSale reads each one from the store as it needs it.
+  const accountsDayDatas = new Map<string, AccountsDayData>();
 
   return {
     counts,

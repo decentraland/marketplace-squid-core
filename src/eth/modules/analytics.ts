@@ -104,8 +104,18 @@ export async function trackSale(
   sale.network = Network.ETHEREUM;
   sales.set(saleId, sale);
 
+  // The sale credits its purchase to the account that receives the NFT, as the subgraph does: a third
+  // party that pays for it is not the buyer. That receiver comes from the NFT's owner, so the batch
+  // may not have read its account up front, and a new one would replace the stored one.
+  const receiver = sale.buyer ?? buyer;
+  const receiverId = `${receiver}-${Network.ETHEREUM}`;
+  if (!accounts.has(receiverId)) {
+    const stored = await ctx.store.get(Account, receiverId);
+    if (stored) accounts.set(receiverId, stored);
+  }
+
   // update buyer account
-  const buyerAccount = createOrLoadAccount(accounts, buyer);
+  const buyerAccount = createOrLoadAccount(accounts, receiver);
   if (buyerAccount) {
     buyerAccount.purchases += 1;
     buyerAccount.spent = buyerAccount.spent + price;

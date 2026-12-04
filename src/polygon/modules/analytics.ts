@@ -23,6 +23,7 @@ import {
 import { Block, Context } from "../processor";
 import { PolygonInMemoryState, PolygonStoredData } from "../types";
 import {
+  loadAccountsDayData,
   updateBuyerAccountsDayData,
   updateCreatorAccountsDayData,
   updateCreatorsSupportedSet,
@@ -231,8 +232,12 @@ export async function trackSale(
 
   sales.set(saleId, sale);
 
+  // The sale credits its purchase to the account that receives the NFT, as the subgraph does: a third
+  // party that pays for it (card, cross chain or credits) is not the collector.
+  const receiver = sale.buyer;
+
   // update buyer account
-  const buyerAccount = await loadAccount(ctx, accounts, buyer);
+  const buyerAccount = await loadAccount(ctx, accounts, receiver);
   buyerAccount.purchases += 1;
   buyerAccount.spent = buyerAccount.spent + price;
 
@@ -259,7 +264,7 @@ export async function trackSale(
   sellerAccount.earned = sellerAccount.earned + (price - totalFees);
   sellerAccount.uniqueCollectors = updateUniqueCollectorsSet(
     sellerAccount.uniqueCollectors,
-    buyer
+    receiver
   );
   // console.log(
   //   "sellerAccount.uniqueCollectors: ",
@@ -288,7 +293,7 @@ export async function trackSale(
   item.updatedAt = timestamp;
   item.uniqueCollectors = updateUniqueCollectorsSet(
     item.uniqueCollectors,
-    buyer
+    receiver
   );
   item.uniqueCollectorsTotal = item.uniqueCollectors.length;
 
@@ -325,6 +330,8 @@ export async function trackSale(
   itemDayDatas.set(itemDayData.id, itemDayData);
   // itemDayData.save();
 
+  await loadAccountsDayData(ctx, accountsDayDatas, sale.timestamp, sale.buyer);
+  await loadAccountsDayData(ctx, accountsDayDatas, sale.timestamp, sale.seller);
   const buyerAccountsDayData = updateBuyerAccountsDayData(
     accountsDayDatas,
     sale,

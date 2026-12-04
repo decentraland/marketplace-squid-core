@@ -1,3 +1,4 @@
+import { toAsciiLowerCase } from "../../common/utils/text";
 import { BlockData } from "../processor";
 import * as CollectionV2ABI from "../../polygon/abi/CollectionV2";
 import * as ERC721Abi from "../../abi/ERC721";
@@ -239,7 +240,7 @@ export function handleTransfer(
         nft.searchWearableCategory = wearable.category;
         nft.searchWearableBodyShapes = wearable.bodyShapes;
         nft.searchWearableRarity = wearable.rarity;
-        nft.searchText = wearable.name.toLowerCase();
+        nft.searchText = toAsciiLowerCase(wearable.name);
       } else {
         console.log(`ERROR: Wearable not found ${id}`);
       }
@@ -327,7 +328,7 @@ export async function handleAddItemV1(
     collection.reviewedAt = timestamp; // Not going to be used
     collection.searchIsStoreMinter = false;
     collection.searchIsMarketplaceV3Minter = false;
-    collection.searchText = collection.name.toLowerCase();
+    collection.searchText = toAsciiLowerCase(collection.name);
     collection.isApproved = true;
     collection.usedCredits = false;
     collection.creditValue = BigInt(0);
@@ -416,7 +417,8 @@ export function handleTransferWearableV1(
   counts: Map<string, Count>,
   mints: Map<string, Mint>,
   nfts: Map<string, NFT>,
-  tokenURIs: Map<string, string>
+  tokenURIs: Map<string, string>,
+  transactionFrom?: string
 ): void {
   const { tokenId, from, to } = event;
   if (!tokenId.toString()) {
@@ -522,9 +524,15 @@ export function handleTransferWearableV1(
     mint.nft = nft;
     mint.item = item;
 
-    mint.beneficiary = nft.owner.id;
+    // The address alone, as the subgraph stores it, not the account's id with its network.
+    mint.beneficiary = nft.owner.address;
     mint.creator = ZERO_ADDRESS; // v1 collections don't have a creator
-    mint.minter = from;
+    // The transaction's sender, as the subgraph records it: the Transfer's own `from` is the zero
+    // address on every mint.
+    if (!transactionFrom) {
+      console.log(`ERROR: No transaction sender for the mint of ${id}`);
+    }
+    mint.minter = transactionFrom ?? from;
     mint.timestamp = timestamp;
     mint.searchContractAddress = nft.contractAddress;
     mint.searchTokenId = nft.tokenId;

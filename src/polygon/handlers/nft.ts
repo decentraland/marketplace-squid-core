@@ -114,13 +114,14 @@ export async function handleMintNFT(
     minterAddress === addresses.OffChainMarketplace ||
     minterAddress === addresses.OffChainMarketplaceV2 ||
     minterAddress === addresses.OffChainMarketplaceV3;
-  const isStoreMinter =
-    minterAddress === addresses.CollectionStore || isOffChainMarketplaceMinter;
+  const isCollectionStoreMinter = minterAddress === addresses.CollectionStore;
+  const isStoreMinter = isCollectionStoreMinter || isOffChainMarketplaceMinter;
 
   const mint = new Mint({ id: nftId, network: NetworkModel.POLYGON });
   mint.nft = nft;
   mint.item = item;
-  mint.beneficiary = nft.owner.id;
+  // The address alone, as the subgraph stores it, not the account's id with its network.
+  mint.beneficiary = nft.owner.address;
   mint.creator = item.creator;
   mint.minter = minterAddress;
   mint.timestamp = timestamp;
@@ -129,7 +130,9 @@ export async function handleMintNFT(
   mint.searchTokenId = nft.tokenId;
   mint.searchItemId = item.blockchainId;
   mint.searchIssuedId = issuedId;
-  mint.searchIsStoreMinter = isStoreMinter;
+  // Only the CollectionStore makes a mint a store one, as in the subgraph, which does not index the
+  // off-chain marketplace. Its mints are still tracked as primary sales below.
+  mint.searchIsStoreMinter = isCollectionStoreMinter;
 
   const fee = storeContractData.fee;
   const feeOwner = storeContractData.feeOwner;
@@ -152,8 +155,10 @@ export async function handleMintNFT(
   }
 
   // count primary sale
-  if (isStoreMinter) {
+  if (isCollectionStoreMinter) {
     mint.searchPrimarySalePrice = item.price;
+  }
+  if (isStoreMinter) {
     await trackSale(
       ctx,
       block,

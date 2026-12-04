@@ -1531,7 +1531,8 @@ run(dataSource, db, async (simpleCtx) => {
               block.header,
               log,
               transaction,
-              storedData
+              storedData,
+              inMemoryData
             );
           break;
         case CollectionV2ABI.events.SetEditable.topic:
