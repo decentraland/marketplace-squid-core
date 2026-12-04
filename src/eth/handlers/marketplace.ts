@@ -118,7 +118,8 @@ export async function handleOrderSuccessful(
   analytics: Map<string, AnalyticsDayData>,
   counts: Map<string, Count>,
   sales: Map<string, Sale>,
-  items: Map<string, Item>
+  items: Map<string, Item>,
+  feesCollector: string | null = null
 ): Promise<void> {
   const { assetId, buyer, id, nftAddress, seller, totalPrice } = event;
   const category = getCategory(Network.ETHEREUM, nftAddress);
@@ -175,7 +176,8 @@ export async function handleOrderSuccessful(
     accounts,
     analytics,
     counts,
-    items
+    items,
+    feesCollector
   );
 }
 

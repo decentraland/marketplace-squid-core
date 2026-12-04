@@ -519,6 +519,8 @@ export function handleTransferWearableV1(
 
     const count = buildCount(counts);
     count.nftTotal += 1;
+    // The marketplace subgraph counts the NFTs of each category, and these are its wearables.
+    count.wearableTotal += 1;
     counts.set(count.id, count);
     // nftMetric.save();
 

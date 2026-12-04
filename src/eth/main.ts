@@ -50,6 +50,10 @@ import {
   getOwnerCutsValues,
   getMarketplaceOwnerCutPerMillion,
   setMarketplaceOwnerCutPerMillion,
+  getMarketplaceOwner,
+  getBidOwner,
+  setMarketplaceOwner,
+  setBidOwner,
   setBidOwnerCutPerMillion,
   beginOffChainMarketplaceFeeBatch,
   endOffChainMarketplaceFeeBatch,
@@ -341,6 +345,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
 
             accountIds.add(event.to.toString()); // we'll need the accounts to update some fields
@@ -398,9 +404,17 @@ run(dataSource, db, async (simpleCtx) => {
             break;
           }
           case erc721abi.events.OwnershipTransferred.topic: {
+            const ownershipTransferred =
+              erc721abi.events.OwnershipTransferred.decode(log);
+            // The marketplace's and the bid contract's owner collect their cut.
+            if (log.address === addresses.Marketplace) {
+              setMarketplaceOwner(ownershipTransferred.newOwner);
+            } else if (log.address === addresses.ERC721Bid) {
+              setBidOwner(ownershipTransferred.newOwner);
+            }
             markteplaceEvents.push({
               topic,
-              event: erc721abi.events.OwnershipTransferred.decode(log),
+              event: ownershipTransferred,
               block,
               log,
             });
@@ -525,6 +539,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -547,6 +563,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -565,6 +583,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -603,6 +623,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -637,6 +659,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -668,6 +692,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -696,6 +722,8 @@ run(dataSource, db, async (simpleCtx) => {
               log,
               marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
               bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
+              marketplaceOwner: getMarketplaceOwner(),
+              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -897,6 +925,8 @@ run(dataSource, db, async (simpleCtx) => {
       log,
       bidOwnerCutPerMillion,
       marketplaceOwnerCutPerMillion,
+      marketplaceOwner,
+      bidOwner,
     } of markteplaceEvents) {
       if (topic === marketplaceAbi.events.OrderCreated.topic) {
         handleOrderCreated(
@@ -943,7 +973,8 @@ run(dataSource, db, async (simpleCtx) => {
           analytics,
           counts,
           sales,
-          items
+          items,
+          marketplaceOwner ?? null
         );
       } else if (topic === marketplaceAbi.events.AuctionCreated.topic) {
         handleAuctionCreated(
@@ -994,7 +1025,8 @@ run(dataSource, db, async (simpleCtx) => {
           analytics,
           counts,
           sales,
-          items
+          items,
+          bidOwner ?? null
         );
       } else if (topic === erc721Bid.events.BidCancelled.topic && event) {
         handleBidCancelled(
@@ -1051,7 +1083,11 @@ run(dataSource, db, async (simpleCtx) => {
           );
         }
       } else if (topic === erc721abi.events.OwnershipTransferred.topic) {
-        handleInitializeWearablesV1(counts);
+        // The subgraph starts its count on a collection's ownership change, not on LAND's or the
+        // registrar's, which share the event.
+        if ([...Object.values(addresses.collections)].includes(log.address)) {
+          handleInitializeWearablesV1(counts);
+        }
       } else if (topic === erc721abi.events.AddWearable.topic) {
         await handleAddItemV1(
           ctx,

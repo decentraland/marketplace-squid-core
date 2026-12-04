@@ -136,6 +136,19 @@ export const setBidOwnerCutPerMillion = (value: bigint) => {
   bidOwnerCutPerMillion = value;
 };
 
+// The owner of each contract, who collects its cut: read once, then followed by its OwnershipTransferred.
+export let marketplaceOwner: string | null = null;
+export let bidOwner: string | null = null;
+
+export const getMarketplaceOwner = () => marketplaceOwner;
+export const getBidOwner = () => bidOwner;
+export const setMarketplaceOwner = (value: string) => {
+  marketplaceOwner = value;
+};
+export const setBidOwner = (value: string) => {
+  bidOwner = value;
+};
+
 const getContractOwnerCutPerMillion = async (
   ctx: Context,
   block: BlockData,
@@ -144,14 +157,16 @@ const getContractOwnerCutPerMillion = async (
   const addresses = getAddresses(Network.ETHEREUM);
   const c =
     contract === "ERC721Bid"
-      ? new ERC721BidContract(ctx, block.header, addresses.Marketplace)
+      ? new ERC721BidContract(ctx, block.header, addresses.ERC721Bid)
       : new MarketplaceContract(ctx, block.header, addresses.Marketplace);
 
-  const value = await c.ownerCutPerMillion();
+  const [value, owner] = await Promise.all([c.ownerCutPerMillion(), c.owner()]);
   if (contract === "Marketplace") {
     marketplaceOwnerCutPerMillion = value;
+    marketplaceOwner = owner;
   } else {
     bidOwnerCutPerMillion = value;
+    bidOwner = owner;
   }
 };
 

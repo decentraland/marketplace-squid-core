@@ -1,4 +1,5 @@
-import { createOrLoadAccount } from "../../common/modules/account";
+import { ZERO_ADDRESS, createOrLoadAccount } from "../../common/modules/account";
+import { updateUniqueCollectorsSet } from "../../polygon/modules/accountsDayData";
 import { ONE_MILLION } from "../../common/utils/utils";
 import {
   Account,
@@ -46,7 +47,8 @@ export async function trackSale(
   accounts: Map<string, Account>,
   analytics: Map<string, AnalyticsDayData>,
   counts: Map<string, Count>,
-  items: Map<string, Item>
+  items: Map<string, Item>,
+  feesCollector: string | null = null
 ): Promise<void> {
   // ignore zero price sales
   if (price === BigInt(0)) {
@@ -67,6 +69,16 @@ export async function trackSale(
   sale.type = type as SaleType;
   sale.seller = seller;
   sale.price = price;
+  // What the collections subgraph keeps on a sale: the seller is its beneficiary, the contract's owner
+  // collects its cut, and nothing goes to royalties on Ethereum.
+  sale.beneficiary = Buffer.from(seller.slice(2), "hex");
+  sale.feesCollectorCut = (feesCollectorCut * price) / ONE_MILLION;
+  sale.feesCollector = feesCollector
+    ? Buffer.from(feesCollector.slice(2), "hex")
+    : null;
+  sale.royaltiesCut = BigInt(0);
+  sale.royaltiesCollector = Buffer.from(ZERO_ADDRESS.slice(2), "hex");
+  let item: Item | undefined | null;
   if (nft) {
     sale.realBuyer = buyer;
     sale.operation = getOperation(buyer);
@@ -80,7 +92,7 @@ export async function trackSale(
 
     // Add item information if available (for wearables)
     // First try nft.item (loaded relation), then try items map
-    let item: Item | undefined | null = nft.item;
+    item = nft.item;
     if (
       !item &&
       nft.itemBlockchainId !== undefined &&
@@ -93,6 +105,8 @@ export async function trackSale(
     }
 
     if (item) {
+      // The batch's own copy, if it has one, keeps what this batch already changed on the item.
+      item = items.get(item.id) ?? item;
       sale.item = item;
       sale.searchItemId = item.blockchainId;
     }
@@ -128,6 +142,20 @@ export async function trackSale(
     sellerAccount.sales += 1;
     sellerAccount.earned = sellerAccount.earned + price;
     // accounts.set(seller, sellerAccount);
+  }
+
+  // update item, as the collections subgraph does
+  if (item) {
+    item.soldAt = timestamp;
+    item.sales += 1;
+    item.volume = item.volume + price;
+    item.updatedAt = timestamp;
+    item.uniqueCollectors = updateUniqueCollectorsSet(
+      item.uniqueCollectors,
+      receiver
+    );
+    item.uniqueCollectorsTotal = item.uniqueCollectors.length;
+    items.set(item.id, item);
   }
 
   // update nft

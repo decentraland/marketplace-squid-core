@@ -1,6 +1,6 @@
 import { createAccount } from "../../common/modules/account";
 import { getOwner } from "../../common/utils/nft";
-import { Account, NFT, Network } from "../../model";
+import { Account, Item, NFT, Network, Sale } from "../../model";
 import type { Block, Context } from "../processor";
 import { trackSale } from "./analytics";
 
@@ -66,5 +66,84 @@ describe("when a third party pays for an NFT it sends to someone else", () => {
 
   it("should not credit the purchase to the payer", () => {
     expect(accounts.has(`${AXELAR}-ETHEREUM`)).toBe(false);
+  });
+});
+
+describe("when a V1 wearable is sold on Ethereum", () => {
+  const BUYER = "0x0000000000000000000000000000000000000b0b";
+  const OWNER = "0x9a6ebe7e2a7722f8200d0ffb63a1f6406a0d7dce";
+  const ITEM_ID = `${CONTRACT}-funny_skull_mask`;
+
+  let item: Item;
+  let items: Map<string, Item>;
+  let sales: Map<string, Sale>;
+
+  beforeEach(async () => {
+    item = new Item({
+      id: ITEM_ID,
+      sales: 2,
+      volume: BigInt(300),
+      uniqueCollectors: [SELLER],
+      uniqueCollectorsTotal: 1,
+      blockchainId: BigInt(0),
+    });
+    items = new Map([[ITEM_ID, item]]);
+    sales = new Map();
+    const nft = new NFT({
+      id: `${CONTRACT}-7`,
+      contractAddress: CONTRACT,
+      tokenId: BigInt(7),
+      category: "wearable" as NFT["category"],
+      item: new Item({ id: ITEM_ID }),
+      sales: 0,
+      volume: BigInt(0),
+    });
+
+    await trackSale(
+      { store: { get: jest.fn() } } as unknown as Context,
+      { height: 1, timestamp: 1_700_000_000_000 } as unknown as Block,
+      "order",
+      BUYER,
+      SELLER,
+      nft.id,
+      BigInt(1000),
+      BigInt(25_000),
+      BigInt(1_700_000_000),
+      "0xtx",
+      new Map([[nft.id, nft]]),
+      sales,
+      new Map(),
+      new Map(),
+      new Map(),
+      items,
+      OWNER
+    );
+  });
+
+  it("should record the sale's fees as the collections subgraph does", () => {
+    const [sale] = [...sales.values()];
+    expect({
+      beneficiary: Buffer.from(sale.beneficiary!).toString("hex"),
+      feesCollector: Buffer.from(sale.feesCollector!).toString("hex"),
+      feesCollectorCut: sale.feesCollectorCut,
+      royaltiesCut: sale.royaltiesCut,
+    }).toEqual({
+      beneficiary: SELLER.slice(2),
+      feesCollector: OWNER.slice(2),
+      feesCollectorCut: BigInt(25),
+      royaltiesCut: BigInt(0),
+    });
+  });
+
+  it("should add the sale to the batch's copy of the item", () => {
+    expect(items.get(ITEM_ID)).toEqual(
+      expect.objectContaining({
+        sales: 3,
+        volume: BigInt(1300),
+        soldAt: BigInt(1_700_000_000),
+        uniqueCollectors: [SELLER, BUYER],
+        uniqueCollectorsTotal: 2,
+      })
+    );
   });
 });

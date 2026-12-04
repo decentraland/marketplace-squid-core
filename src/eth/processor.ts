@@ -148,6 +148,7 @@ export const dataSource = new DataSourceBuilder()
         marketplaceAbi.events.OrderSuccessful.topic,
         marketplaceAbi.events.OrderCancelled.topic,
         marketplaceAbi.events.ChangedOwnerCutPerMillion.topic,
+        marketplaceAbi.events.OwnershipTransferred.topic,
       ],
     },
   })
@@ -176,6 +177,7 @@ export const dataSource = new DataSourceBuilder()
         erc721BidAbi.events.BidCreated.topic,
         erc721BidAbi.events.BidCancelled.topic,
         erc721BidAbi.events.ChangedOwnerCutPerMillion.topic,
+        erc721BidAbi.events.OwnershipTransferred.topic,
       ],
     },
   })
