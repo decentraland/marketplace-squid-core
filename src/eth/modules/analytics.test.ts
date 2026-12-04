@@ -147,3 +147,71 @@ describe("when a V1 wearable is sold on Ethereum", () => {
     );
   });
 });
+
+describe("when a V1 wearable whose item the batch did not read is sold on Ethereum", () => {
+  const BUYER = "0x0000000000000000000000000000000000000b0b";
+  const ITEM_ID = `${CONTRACT}-funny_skull_mask`;
+
+  let stored: Item;
+  let items: Map<string, Item>;
+  let findOne: jest.Mock;
+
+  beforeEach(async () => {
+    stored = new Item({
+      id: ITEM_ID,
+      sales: 2,
+      volume: BigInt(300),
+      uniqueCollectors: [],
+      uniqueCollectorsTotal: 0,
+      blockchainId: BigInt(0),
+    });
+    findOne = jest.fn().mockResolvedValueOnce(stored);
+    items = new Map();
+    const nft = new NFT({
+      id: `${CONTRACT}-7`,
+      contractAddress: CONTRACT,
+      tokenId: BigInt(7),
+      category: "wearable" as NFT["category"],
+      item: new Item({ id: ITEM_ID }),
+      sales: 0,
+      volume: BigInt(0),
+    });
+
+    await trackSale(
+      { store: { get: jest.fn(), findOne } } as unknown as Context,
+      { height: 1, timestamp: 1_700_000_000_000 } as unknown as Block,
+      "order",
+      BUYER,
+      SELLER,
+      nft.id,
+      BigInt(1000),
+      BigInt(25_000),
+      BigInt(1_700_000_000),
+      "0xtx",
+      new Map([[nft.id, nft]]),
+      new Map(),
+      new Map(),
+      new Map(),
+      new Map(),
+      items
+    );
+  });
+
+  afterEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it("should read the whole item, with its relations", () => {
+    expect(findOne).toHaveBeenCalledWith(
+      Item,
+      expect.objectContaining({
+        relations: { collection: true, metadata: true },
+      })
+    );
+  });
+
+  it("should add the sale to the stored item and save that one", () => {
+    expect(items.get(ITEM_ID)).toBe(stored);
+    expect(stored.sales).toBe(3);
+  });
+});

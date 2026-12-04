@@ -70,18 +70,25 @@ const COLUMNS = [
     ["wearable", "representation_id", "text"],
 ]
 
+// One statement per table, so each table is rewritten and its indexes rebuilt once.
+async function alterColumns(db, collation) {
+    const byTable = new Map()
+    for (const [table, column, type] of COLUMNS) {
+        byTable.set(table, [...(byTable.get(table) || []), `ALTER COLUMN "${column}" TYPE ${type} COLLATE ${collation}`])
+    }
+    for (const [table, changes] of byTable) {
+        await db.query(`ALTER TABLE "${table}" ${changes.join(", ")}`)
+    }
+}
+
 module.exports = class CollateIds1796500000000 {
     name = 'CollateIds1796500000000'
 
     async up(db) {
-        for (const [table, column, type] of COLUMNS) {
-            await db.query(`ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${type} COLLATE "C"`)
-        }
+        await alterColumns(db, '"C"')
     }
 
     async down(db) {
-        for (const [table, column, type] of COLUMNS) {
-            await db.query(`ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${type} COLLATE "default"`)
-        }
+        await alterColumns(db, '"default"')
     }
 }

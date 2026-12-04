@@ -105,10 +105,20 @@ export async function trackSale(
     }
 
     if (item) {
-      // The batch's own copy, if it has one, keeps what this batch already changed on the item.
-      item = items.get(item.id) ?? item;
+      // The batch's own copy keeps what this batch already changed on the item. Without one, read
+      // it whole: the NFT's relation lacks the item's own relations, and saving it would clear them.
+      let batchItem = items.get(item.id);
+      if (!batchItem) {
+        batchItem =
+          (await ctx.store.findOne(Item, {
+            where: { id: item.id },
+            relations: { collection: true, metadata: true },
+          })) ?? undefined;
+        if (batchItem) items.set(batchItem.id, batchItem);
+      }
       sale.item = item;
       sale.searchItemId = item.blockchainId;
+      item = batchItem;
     }
   } else {
     console.log("ERROR: NFT not found for sale", nftId);
