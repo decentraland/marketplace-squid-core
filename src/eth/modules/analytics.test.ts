@@ -215,3 +215,98 @@ describe("when a V1 wearable whose item the batch did not read is sold on Ethere
     expect(stored.sales).toBe(3);
   });
 });
+
+describe("when Transak pays for an NFT it sends to someone else on Ethereum", () => {
+  const TRANSAK = "0xed038688ecf1193f8d9717eb3930f0bf0d745cb4";
+  let accounts: Map<string, Account>;
+  let sales: Map<string, Sale>;
+
+  beforeEach(async () => {
+    accounts = new Map();
+    sales = new Map();
+    (getOwner as jest.Mock).mockResolvedValueOnce(RECEIVER);
+    const nft = new NFT({
+      id: `${CONTRACT}-1`,
+      contractAddress: CONTRACT,
+      tokenId: BigInt(1),
+      sales: 0,
+      volume: BigInt(0),
+    });
+
+    await trackSale(
+      { store: { get: jest.fn() } } as unknown as Context,
+      { height: 1, timestamp: 1_700_000_000_000 } as unknown as Block,
+      "order",
+      TRANSAK,
+      SELLER,
+      nft.id,
+      BigInt(100),
+      BigInt(0),
+      BigInt(1_700_000_000),
+      "0xtx",
+      new Map([[nft.id, nft]]),
+      sales,
+      accounts,
+      new Map(),
+      new Map(),
+      new Map()
+    );
+  });
+
+  afterEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it("should record the receiver as the buyer and credit the purchase to it, as the marketplace subgraph does", () => {
+    const [sale] = [...sales.values()];
+    expect({ buyer: sale.buyer, purchases: accounts.get(`${RECEIVER}-ETHEREUM`)?.purchases }).toEqual({
+      buyer: RECEIVER,
+      purchases: 1,
+    });
+  });
+});
+
+describe("when the off-chain marketplace's sale is tracked on Ethereum", () => {
+  let sales: Map<string, Sale>;
+
+  beforeEach(async () => {
+    sales = new Map();
+    const nft = new NFT({
+      id: `${CONTRACT}-1`,
+      contractAddress: CONTRACT,
+      tokenId: BigInt(1),
+      sales: 0,
+      volume: BigInt(0),
+    });
+
+    await trackSale(
+      { store: { get: jest.fn() } } as unknown as Context,
+      { height: 1, timestamp: 1_700_000_000_000 } as unknown as Block,
+      "order",
+      RECEIVER,
+      SELLER,
+      nft.id,
+      BigInt(1000),
+      BigInt(25_000),
+      BigInt(1_700_000_000),
+      "0xtx",
+      new Map([[nft.id, nft]]),
+      sales,
+      new Map(),
+      new Map(),
+      new Map(),
+      new Map()
+    );
+  });
+
+  it("should keep none of the fields the collections subgraph keeps on its own sales", () => {
+    const [sale] = [...sales.values()];
+    expect([sale.beneficiary, sale.feesCollector, sale.feesCollectorCut, sale.royaltiesCut, sale.royaltiesCollector]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+});

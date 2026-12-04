@@ -1,4 +1,4 @@
-import { ChainId, Network } from "@dcl/schemas";
+import { Network } from "@dcl/schemas";
 import { getCategory } from "../common/utils/category";
 import { EthereumInMemoryState } from "./types";
 import { Category } from "../model";
@@ -7,7 +7,6 @@ import { Contract as MarketplaceContract } from "../abi/Marketplace";
 import { Contract as ERC721BidContract } from "../abi/ERC721Bid";
 import { Context } from "./processor";
 import { BlockData } from "./processor";
-import { startBlockByNetwork } from "./data/contracts/start-blocks";
 import { createFeeCache } from "../common/utils/feeCache";
 import { Contract as OffChainMarketplaceContract } from "../abi/DecentralandMarketplaceEthereum";
 
@@ -117,76 +116,44 @@ export const getOffChainMarketplaceFeeRate = async (
   return feeRate;
 };
 
-export let marketplaceOwnerCutPerMillion: bigint | null = null;
-export let bidOwnerCutPerMillion: bigint | null = null;
+export type SaleFees = { ownerCutPerMillion: bigint; owner: string };
+const saleFees = new Map<string, Promise<SaleFees>>();
 
-export const getMarketplaceOwnerCutPerMillion = () => {
-  return marketplaceOwnerCutPerMillion;
-};
-
-export const getBidOwnerCutPerMillion = () => {
-  return bidOwnerCutPerMillion;
-};
-
-export const setMarketplaceOwnerCutPerMillion = (value: bigint) => {
-  marketplaceOwnerCutPerMillion = value;
-};
-
-export const setBidOwnerCutPerMillion = (value: bigint) => {
-  bidOwnerCutPerMillion = value;
-};
-
-// The owner of each contract, who collects its cut: read once, then followed by its OwnershipTransferred.
-export let marketplaceOwner: string | null = null;
-export let bidOwner: string | null = null;
-
-export const getMarketplaceOwner = () => marketplaceOwner;
-export const getBidOwner = () => bidOwner;
-export const setMarketplaceOwner = (value: string) => {
-  marketplaceOwner = value;
-};
-export const setBidOwner = (value: string) => {
-  bidOwner = value;
-};
-
-const getContractOwnerCutPerMillion = async (
+/**
+ * The cut a Marketplace or ERC721Bid sale pays and the owner who collects it, as the subgraphs read
+ * them: the contract's ownerCutPerMillion() and owner() at the sale's block. Read for that block
+ * rather than followed through events, so the same block gets the same values whether this process
+ * has run since earlier blocks, has just started, or processes it again after a reorg. Kept per
+ * block hash, as a block can hold several sales.
+ */
+export const getSaleFees = (
   ctx: Context,
   block: BlockData,
   contract: "Marketplace" | "ERC721Bid"
-) => {
+): Promise<SaleFees> => {
   const addresses = getAddresses(Network.ETHEREUM);
-  const c =
-    contract === "ERC721Bid"
-      ? new ERC721BidContract(ctx, block.header, addresses.ERC721Bid)
-      : new MarketplaceContract(ctx, block.header, addresses.Marketplace);
-
-  const [value, owner] = await Promise.all([c.ownerCutPerMillion(), c.owner()]);
-  if (contract === "Marketplace") {
-    marketplaceOwnerCutPerMillion = value;
-    marketplaceOwner = owner;
-  } else {
-    bidOwnerCutPerMillion = value;
-    bidOwner = owner;
+  const key = `${contract}-${block.header.hash}`;
+  let fees = saleFees.get(key);
+  if (!fees) {
+    if (saleFees.size >= 1000) saleFees.clear();
+    fees =
+      contract === "ERC721Bid"
+        ? (async () => {
+            const c = new ERC721BidContract(ctx, block.header, addresses.ERC721Bid);
+            const [ownerCutPerMillion, owner] = await Promise.all([c.ownerCutPerMillion(), c.owner()]);
+            return { ownerCutPerMillion, owner };
+          })()
+        : (async () => {
+            const c = new MarketplaceContract(ctx, block.header, addresses.Marketplace);
+            // The marketplace subgraph takes a cut it cannot read as none.
+            const [ownerCutPerMillion, owner] = await Promise.all([
+              c.ownerCutPerMillion().catch(() => BigInt(0)),
+              c.owner(),
+            ]);
+            return { ownerCutPerMillion, owner };
+          })();
+    saleFees.set(key, fees);
+    fees.catch(() => saleFees.delete(key));
   }
-};
-
-export const getOwnerCutsValues = async (ctx: Context, block: BlockData) => {
-  const chainId = process.env.ETHEREUM_CHAIN_ID || ChainId.ETHEREUM_MAINNET;
-  if (marketplaceOwnerCutPerMillion === null) {
-    const marketplaceContractCreation =
-      startBlockByNetwork[chainId].MarketplaceProxy;
-    if (block.header.height >= marketplaceContractCreation) {
-      await getContractOwnerCutPerMillion(ctx, block, "Marketplace");
-    }
-  }
-  if (bidOwnerCutPerMillion === null) {
-    const bidERC721Creation = startBlockByNetwork[chainId].ERC721Bid;
-    if (block.header.height >= bidERC721Creation) {
-      await getContractOwnerCutPerMillion(ctx, block, "ERC721Bid");
-    }
-  }
-  return {
-    marketplaceOwnerCutPerMillion,
-    bidOwnerCutPerMillion,
-  };
+  return fees;
 };

@@ -230,6 +230,30 @@ describe("trackSale", () => {
       jest.resetAllMocks();
     });
 
+    describe("and the old Axelar contract, which the subgraph also replaces by the NFT's owner, pays for it", () => {
+      beforeEach(async () => {
+        (getOwner as jest.Mock).mockResolvedValueOnce(RECEIVER);
+        await track("0xea749fd6ba492dbc14c24fe8a3d08769229b896c");
+      });
+
+      it("should credit the purchase to the receiver", () => {
+        expect(accounts.get(`${RECEIVER}-POLYGON`)?.purchases).toBe(1);
+      });
+    });
+
+    describe("and the new Axelar contract, which the subgraph does not know, pays for it", () => {
+      beforeEach(async () => {
+        (getOwner as jest.Mock).mockResolvedValueOnce(RECEIVER);
+        await track("0xad6cea45f98444a922a2b4fe96b8c90f0862d2f4");
+      });
+
+      // The subgraph credits the contract. The squid credits the receiver, as its Sale.buyer does:
+      // an accepted difference.
+      it("should credit the purchase to the receiver, as the sale's buyer", () => {
+        expect(accounts.get(`${RECEIVER}-POLYGON`)?.purchases).toBe(1);
+      });
+    });
+
     describe("and a third party pays for the item it sends to someone else", () => {
       beforeEach(async () => {
         (getOwner as jest.Mock).mockResolvedValueOnce(RECEIVER);

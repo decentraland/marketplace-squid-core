@@ -1,4 +1,14 @@
-import { Collection, Item, Mint, NFT, Order, OrderStatus } from "../../model";
+import {
+  Collection,
+  Item,
+  ItemType,
+  Metadata,
+  Mint,
+  NFT,
+  Order,
+  OrderStatus,
+  Wearable,
+} from "../../model";
 import { handleTransferWearableV1 } from "./nft";
 
 const COLLECTION = "0xd35147be6401dcb20811f2104c33de8e97ed6818";
@@ -82,12 +92,25 @@ describe("when a V1 wearable is minted", () => {
 
   let mints: Map<string, Mint>;
   let nfts: Map<string, NFT>;
+  let metadatas: Map<string, Metadata>;
   let item: Item;
 
   beforeEach(() => {
     const collection = new Collection({ id: COLLECTION });
     mints = new Map();
     nfts = new Map();
+    const metadata = new Metadata({
+      id: ITEM_ID,
+      itemType: ItemType.wearable_v1,
+      wearable: new Wearable({
+        id: ITEM_ID,
+        name: "Funny Skull",
+        description: "The funny bit is scaring people out of their wits",
+        category: "mask" as Wearable["category"],
+        bodyShapes: [],
+      }),
+    });
+    metadatas = new Map([[ITEM_ID, metadata]]);
     item = new Item({
       id: ITEM_ID,
       collection,
@@ -95,6 +118,8 @@ describe("when a V1 wearable is minted", () => {
       blockchainId: BigInt(0),
       available: BigInt(10),
       totalSupply: BigInt(0),
+      itemType: ItemType.wearable_v1,
+      metadata,
     });
     handleTransferWearableV1(
       block,
@@ -104,7 +129,7 @@ describe("when a V1 wearable is minted", () => {
       new Map([[ITEM_ID, item]]),
       new Map(),
       new Map(),
-      new Map(),
+      metadatas,
       new Map(),
       new Map(),
       mints,
@@ -116,6 +141,12 @@ describe("when a V1 wearable is minted", () => {
         ],
       ]),
       SENDER
+    );
+  });
+
+  it("should search it by its name and description, as collections-ethereum does, not by its name alone as marketplace does", () => {
+    expect(nfts.get(NFT_ID)?.searchText).toBe(
+      "funny skull the funny bit is scaring people out of their wits"
     );
   });
 

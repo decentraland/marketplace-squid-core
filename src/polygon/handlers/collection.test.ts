@@ -353,3 +353,57 @@ describe("handleAddItem", () => {
     });
   });
 });
+
+describe("handleRescueItem without the item's row", () => {
+  let collection: Collection;
+  let curations: Map<string, Curation>;
+  let height: number;
+
+  beforeEach(() => {
+    collection = new Collection({ id: COLLECTION });
+    curations = new Map();
+  });
+
+  const rescue = () =>
+    handleRescueItem(
+      { _itemId: BigInt(0), _contentHash: "QmNew", _metadata: "" } as never,
+      { height, timestamp: 1_700_000_000_000 } as unknown as Block,
+      { logIndex: 3, address: COLLECTION } as unknown as CollectionLog,
+      {
+        hash: TX_HASH,
+        input: `0x81c9308e${word("1")}`,
+        from: MEMBER,
+      } as CollectionTransaction,
+      {
+        collections: new Map([[COLLECTION, collection]]),
+        items: new Map(),
+        accounts: new Map(),
+        metadatas: new Map(),
+        wearables: new Map(),
+        emotes: new Map(),
+      } as unknown as PolygonStoredData,
+      { curations } as unknown as PolygonInMemoryState
+    );
+
+  describe("when the rescue is in the block where rescues started", () => {
+    beforeEach(() => {
+      height = Number(getBlockWhereRescueItemsStarted());
+      rescue();
+    });
+
+    it("should still record the curation, as the subgraph does", () => {
+      expect(curations.size).toBe(1);
+    });
+  });
+
+  describe("when the rescue is in a later block", () => {
+    beforeEach(() => {
+      height = Number(getBlockWhereRescueItemsStarted()) + 1;
+      rescue();
+    });
+
+    it("should record no curation, as there is no content to compare", () => {
+      expect(curations.size).toBe(0);
+    });
+  });
+});

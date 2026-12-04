@@ -45,16 +45,8 @@ import { Coordinate } from "../types";
 import { getCategory } from "../common/utils/category";
 import {
   addEventToStateIdsBasedOnCategory,
-  getBidOwnerCutPerMillion,
   getBatchInMemoryState,
-  getOwnerCutsValues,
-  getMarketplaceOwnerCutPerMillion,
-  setMarketplaceOwnerCutPerMillion,
-  getMarketplaceOwner,
-  getBidOwner,
-  setMarketplaceOwner,
-  setBidOwner,
-  setBidOwnerCutPerMillion,
+  getSaleFees,
   beginOffChainMarketplaceFeeBatch,
   endOffChainMarketplaceFeeBatch,
   setOffChainMarketplaceFeeRate,
@@ -265,7 +257,6 @@ run(dataSource, db, async (simpleCtx) => {
 
     ctx.log.info(`blocks, ${ctx.blocks.length}`);
     for (let block of ctx.blocks) {
-      await getOwnerCutsValues(ctx, block);
       for (let log of block.logs) {
         const topic = log.topics[0];
         const timestamp = BigInt(block.header.timestamp / 1000);
@@ -343,10 +334,6 @@ run(dataSource, db, async (simpleCtx) => {
               },
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
 
             accountIds.add(event.to.toString()); // we'll need the accounts to update some fields
@@ -404,17 +391,9 @@ run(dataSource, db, async (simpleCtx) => {
             break;
           }
           case erc721abi.events.OwnershipTransferred.topic: {
-            const ownershipTransferred =
-              erc721abi.events.OwnershipTransferred.decode(log);
-            // The marketplace's and the bid contract's owner collect their cut.
-            if (log.address === addresses.Marketplace) {
-              setMarketplaceOwner(ownershipTransferred.newOwner);
-            } else if (log.address === addresses.ERC721Bid) {
-              setBidOwner(ownershipTransferred.newOwner);
-            }
             markteplaceEvents.push({
               topic,
-              event: ownershipTransferred,
+              event: erc721abi.events.OwnershipTransferred.decode(log),
               block,
               log,
             });
@@ -537,10 +516,6 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -561,10 +536,6 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -581,10 +552,6 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -621,22 +588,7 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
-            break;
-          }
-          case marketplaceAbi.events.ChangedOwnerCutPerMillion.topic:
-          case erc721Bid.events.ChangedOwnerCutPerMillion.topic: {
-            const event =
-              marketplaceAbi.events.ChangedOwnerCutPerMillion.decode(log);
-            if (log.address === addresses.Marketplace) {
-              setMarketplaceOwnerCutPerMillion(event.ownerCutPerMillion);
-            } else {
-              setBidOwnerCutPerMillion(event.ownerCutPerMillion);
-            }
             break;
           }
           // bid events
@@ -657,10 +609,6 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -690,10 +638,6 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -720,10 +664,6 @@ run(dataSource, db, async (simpleCtx) => {
               event,
               block,
               log,
-              marketplaceOwnerCutPerMillion: getMarketplaceOwnerCutPerMillion(),
-              bidOwnerCutPerMillion: getBidOwnerCutPerMillion(),
-              marketplaceOwner: getMarketplaceOwner(),
-              bidOwner: getBidOwner(),
             });
             break;
           }
@@ -923,10 +863,6 @@ run(dataSource, db, async (simpleCtx) => {
       event,
       topic,
       log,
-      bidOwnerCutPerMillion,
-      marketplaceOwnerCutPerMillion,
-      marketplaceOwner,
-      bidOwner,
     } of markteplaceEvents) {
       if (topic === marketplaceAbi.events.OrderCreated.topic) {
         handleOrderCreated(
@@ -961,12 +897,13 @@ run(dataSource, db, async (simpleCtx) => {
           items
         );
       } else if (topic === marketplaceAbi.events.OrderSuccessful.topic) {
+        const fees = await getSaleFees(ctx, block, "Marketplace");
         await handleOrderSuccessful(
           ctx,
           event as marketplaceAbi.OrderSuccessfulEventArgs,
           block,
           log.transactionHash,
-          marketplaceOwnerCutPerMillion || BigInt(0),
+          fees.ownerCutPerMillion,
           orders,
           nfts,
           accounts,
@@ -974,7 +911,7 @@ run(dataSource, db, async (simpleCtx) => {
           counts,
           sales,
           items,
-          marketplaceOwner ?? null
+          fees.owner
         );
       } else if (topic === marketplaceAbi.events.AuctionCreated.topic) {
         handleAuctionCreated(
@@ -1013,12 +950,13 @@ run(dataSource, db, async (simpleCtx) => {
           bids
         );
       } else if (topic === erc721Bid.events.BidAccepted.topic) {
+        const fees = await getSaleFees(ctx, block, "ERC721Bid");
         await handleBidAccepted(
           ctx,
           event as erc721Bid.BidAcceptedEventArgs,
           block,
           log.transactionHash,
-          bidOwnerCutPerMillion || BigInt(0),
+          fees.ownerCutPerMillion,
           bids,
           nfts,
           accounts,
@@ -1026,7 +964,7 @@ run(dataSource, db, async (simpleCtx) => {
           counts,
           sales,
           items,
-          bidOwner ?? null
+          fees.owner
         );
       } else if (topic === erc721Bid.events.BidCancelled.topic && event) {
         handleBidCancelled(

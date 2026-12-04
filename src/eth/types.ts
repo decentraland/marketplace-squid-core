@@ -62,9 +62,5 @@ export type EthereumInMemoryState = {
       | estateRegistryABI.RemoveLandEventArgs;
     block: BlockData;
     log: Log & { transactionHash: string };
-    marketplaceOwnerCutPerMillion?: bigint | null;
-    bidOwnerCutPerMillion?: bigint | null;
-    marketplaceOwner?: string | null;
-    bidOwner?: string | null;
   }[];
 };

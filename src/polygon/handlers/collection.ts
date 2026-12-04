@@ -589,8 +589,9 @@ export function handleRescueItem(
     setItemSearchFields(item, metadatas, wearables, emotes);
     item.updatedAt = timestamp;
   } else {
+    // The subgraph goes on without the item: a rescue in the block where rescues started is still a
+    // curation of the collection.
     console.log(`ERROR: Item not found in handleRescueItem: ${id}`);
-    return;
   }
 
   const collection = collections.get(collectionAddress);
