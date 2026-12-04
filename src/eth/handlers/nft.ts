@@ -75,6 +75,20 @@ import {
 } from "../../polygon/modules/metadata";
 import { buildCountFromItem } from "../../common/modules/count";
 
+/**
+ * An NFT's active order when the NFT changes hands, as the Ethereum subgraphs keep it: an open order
+ * becomes transferred, and a transferred one opens again when the NFT comes back to the order's
+ * owner. The NFT's own `searchOrderStatus` keeps its value: the subgraphs set it on a loaded copy of
+ * the NFT that they never save.
+ */
+function transferActiveOrder(order: Order, to: string): void {
+  if (order.status === OrderStatus.open) {
+    order.status = OrderStatus.transferred;
+  } else if (order.status === OrderStatus.transferred && order.owner === to) {
+    order.status = OrderStatus.open;
+  }
+}
+
 export function handleTransfer(
   block: BlockData,
   contractAddress: string,
@@ -165,15 +179,7 @@ export function handleTransfer(
       if (nftActiveOrder) {
         const order = orders.get(nftActiveOrder.id);
         if (order) {
-          const isComingBackToOrderOwner = order.owner === nft.owner.address;
-          order.status = isComingBackToOrderOwner
-            ? OrderStatus.open
-            : OrderStatus.transferred;
-          if (order.status === OrderStatus.transferred) {
-            nft.searchOrderStatus = OrderStatus.transferred;
-          } else {
-            nft.searchOrderStatus = OrderStatus.open;
-          }
+          transferActiveOrder(order, nft.owner.address);
         } else {
           console.log(`ERROR: Order not found ${nftActiveOrder.id}`);
         }
@@ -492,6 +498,9 @@ export function handleTransferWearableV1(
     nft.issuedId = BigInt(getIssuedIdFromTokenURI(tokenURI));
     nft.wearable = buildWearableFromNFT(nft);
     if (nft.wearable) wearables.set(id, nft.wearable);
+    // The marketplace subgraph names the NFT after its wearable. The collections subgraph has no
+    // name for it, so this one serves both.
+    if (nft.wearable && nft.wearable.id !== "") nft.name = nft.wearable.name;
     nft.metadata = item.metadata;
     nft.itemType = item.itemType;
     nft.image = item.image;
@@ -550,17 +559,7 @@ export function handleTransferWearableV1(
     const activeOrder = oldNFT.activeOrder;
     if (activeOrder) {
       const order = orders.get(activeOrder.id);
-      if (order) {
-        const isComingBackToOrderOwner = order.owner === nft.owner.address;
-        order.status = isComingBackToOrderOwner
-          ? OrderStatus.open
-          : OrderStatus.transferred;
-        if (order.status === OrderStatus.transferred) {
-          nft.searchOrderStatus = OrderStatus.transferred;
-        } else {
-          nft.searchOrderStatus = OrderStatus.open;
-        }
-      }
+      if (order) transferActiveOrder(order, nft.owner.address);
     }
   }
 

@@ -54,10 +54,8 @@ export function handleUpdate(
       nfts.set(id, nft);
     }
     nft.name = parcelData.name;
-    if (parcelData.name) {
-      // @TODO check why this is needed
-      nft.searchText = getParcelText(parcel, parcelData.name);
-    }
+    // Always, as the subgraph does: a name taken away leaves the coordinates alone, not the old name.
+    nft.searchText = getParcelText(parcel, parcelData.name ?? "");
     nft.updatedAt = BigInt(block.header.timestamp / 1000);
   } else {
     console.log(`ERROR: parcelData not found for parcel ${id}`);
