@@ -99,6 +99,50 @@ describe("getSaleFees", () => {
     });
   });
 
+  describe("when a node answers a revert under a generic code", () => {
+    let fees: { ownerCutPerMillion: bigint; owner: string };
+
+    beforeEach(async () => {
+      call = jest.fn(async (_method: string, [c]: [{ data: string }]) => {
+        if (c.data === CUT_SELECTOR) throw new RpcError("execution reverted", -32000);
+        return word(OWNER_A);
+      });
+      ctx = { _chain: { client: { call } } } as unknown as Context;
+      fees = await getSaleFees(ctx, blockAt(105, "0xa6"), "Marketplace");
+    });
+
+    it("should also take it as no cut", () => {
+      expect(fees.ownerCutPerMillion).toBe(BigInt(0));
+    });
+  });
+
+  describe("when the node says the block itself was reverted and then recovers", () => {
+    let failure: unknown;
+    let fees: { ownerCutPerMillion: bigint; owner: string };
+
+    beforeEach(async () => {
+      let failed = false;
+      call = jest.fn(async (_method: string, [c]: [{ data: string }]) => {
+        if (c.data === CUT_SELECTOR && !failed) {
+          failed = true;
+          throw new RpcError("requested block was reverted and is no longer canonical", -32001);
+        }
+        return c.data === CUT_SELECTOR ? word((25_000).toString(16)) : word(OWNER_A);
+      });
+      ctx = { _chain: { client: { call } } } as unknown as Context;
+      failure = await getSaleFees(ctx, blockAt(106, "0xa7"), "Marketplace").catch((error) => error);
+      fees = await getSaleFees(ctx, blockAt(106, "0xa7"), "Marketplace");
+    });
+
+    it("should fail the read instead of taking it as no cut", () => {
+      expect((failure as Error).message).toBe("requested block was reverted and is no longer canonical");
+    });
+
+    it("should read the real cut on the next try", () => {
+      expect(fees.ownerCutPerMillion).toBe(BigInt(25_000));
+    });
+  });
+
   describe("when the node fails to read the cut and then recovers", () => {
     let failure: unknown;
     let fees: { ownerCutPerMillion: bigint; owner: string };

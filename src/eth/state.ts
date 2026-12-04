@@ -139,14 +139,21 @@ async function callAtBlock<T>(
   return func.decodeResult(result);
 }
 
-/** Whether a call failed because the contract reverted, rather than the node or the connection. */
+/**
+ * Whether a call failed because the contract's execution reverted: the EVM's revert code, or a node
+ * that answers a revert as "execution reverted" under a generic code. Not a block that was reverted,
+ * a missing state or a connection problem, which a retry can get past.
+ */
 function isRevert(error: unknown): boolean {
   const { name, code, message } = (error ?? {}) as {
     name?: string;
     code?: number;
     message?: string;
   };
-  return name === "RpcError" && (code === 3 || /revert/i.test(message ?? ""));
+  return (
+    name === "RpcError" &&
+    (code === 3 || /^execution reverted\b/i.test(message ?? ""))
+  );
 }
 
 /**
