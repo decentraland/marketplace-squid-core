@@ -3,8 +3,8 @@ import { getCategory } from "../common/utils/category";
 import { EthereumInMemoryState } from "./types";
 import { Category } from "../model";
 import { getAddresses } from "../common/utils/addresses";
-import { Contract as MarketplaceContract } from "../abi/Marketplace";
-import { Contract as ERC721BidContract } from "../abi/ERC721Bid";
+import { functions as marketplaceFunctions } from "../abi/Marketplace";
+import { functions as bidFunctions } from "../abi/ERC721Bid";
 import { Context } from "./processor";
 import { BlockData } from "./processor";
 import { createFeeCache } from "../common/utils/feeCache";
@@ -119,12 +119,43 @@ export const getOffChainMarketplaceFeeRate = async (
 export type SaleFees = { ownerCutPerMillion: bigint; owner: string };
 const saleFees = new Map<string, Promise<SaleFees>>();
 
+type ViewFunction<T> = { encode(args: {}): string; decodeResult(result: string): T };
+
+/**
+ * A view call on the block a sale's log came from, named by its hash (EIP-1898) rather than its
+ * height: near the unfinalized tip, a node asked by height can answer from another branch. A node
+ * that does not hold that block, or no longer as canonical, fails the call, so the batch is retried.
+ */
+async function callAtBlock<T>(
+  ctx: Context,
+  block: BlockData,
+  address: string,
+  func: ViewFunction<T>
+): Promise<T> {
+  const result: string = await ctx._chain.client.call("eth_call", [
+    { to: address, data: func.encode({}) },
+    { blockHash: block.header.hash, requireCanonical: true },
+  ]);
+  return func.decodeResult(result);
+}
+
+/** Whether a call failed because the contract reverted, rather than the node or the connection. */
+function isRevert(error: unknown): boolean {
+  const { name, code, message } = (error ?? {}) as {
+    name?: string;
+    code?: number;
+    message?: string;
+  };
+  return name === "RpcError" && (code === 3 || /revert/i.test(message ?? ""));
+}
+
 /**
  * The cut a Marketplace or ERC721Bid sale pays and the owner who collects it, as the subgraphs read
  * them: the contract's ownerCutPerMillion() and owner() at the sale's block. Read for that block
  * rather than followed through events, so the same block gets the same values whether this process
  * has run since earlier blocks, has just started, or processes it again after a reorg. Kept per
- * block hash, as a block can hold several sales.
+ * block hash, as a block can hold several sales; a failed read is not kept, so the next try reads
+ * again.
  */
 export const getSaleFees = (
   ctx: Context,
@@ -136,22 +167,23 @@ export const getSaleFees = (
   let fees = saleFees.get(key);
   if (!fees) {
     if (saleFees.size >= 1000) saleFees.clear();
-    fees =
-      contract === "ERC721Bid"
-        ? (async () => {
-            const c = new ERC721BidContract(ctx, block.header, addresses.ERC721Bid);
-            const [ownerCutPerMillion, owner] = await Promise.all([c.ownerCutPerMillion(), c.owner()]);
-            return { ownerCutPerMillion, owner };
-          })()
-        : (async () => {
-            const c = new MarketplaceContract(ctx, block.header, addresses.Marketplace);
-            // The marketplace subgraph takes a cut it cannot read as none.
-            const [ownerCutPerMillion, owner] = await Promise.all([
-              c.ownerCutPerMillion().catch(() => BigInt(0)),
-              c.owner(),
-            ]);
-            return { ownerCutPerMillion, owner };
-          })();
+    const address =
+      contract === "ERC721Bid" ? addresses.ERC721Bid : addresses.Marketplace;
+    const functions = contract === "ERC721Bid" ? bidFunctions : marketplaceFunctions;
+    fees = (async () => {
+      const [ownerCutPerMillion, owner] = await Promise.all([
+        callAtBlock(ctx, block, address, functions.ownerCutPerMillion).catch(
+          (error) => {
+            // The marketplace subgraph takes a cut the contract reverts on as none. Any other
+            // failure is the node's, and the cut it would hide is real.
+            if (contract === "Marketplace" && isRevert(error)) return BigInt(0);
+            throw error;
+          }
+        ),
+        callAtBlock(ctx, block, address, functions.owner),
+      ]);
+      return { ownerCutPerMillion, owner };
+    })();
     saleFees.set(key, fees);
     fees.catch(() => saleFees.delete(key));
   }
