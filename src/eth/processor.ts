@@ -115,10 +115,18 @@ export const dataSource = new DataSourceBuilder()
         addresses.LANDRegistry,
         addresses.EstateRegistry,
         addresses.DCLRegistrar,
-        ...Object.values(addresses.collections as string[]),
       ],
       topic0: erc721TransferTopics,
     },
+  })
+  // The wearable collections' transfers come with their transaction: a mint records its sender as
+  // the minter.
+  .addLog({
+    where: {
+      address: Object.values(addresses.collections as string[]),
+      topic0: erc721TransferTopics,
+    },
+    include: { transaction: true },
   })
   .addLog({
     where: {
@@ -139,7 +147,6 @@ export const dataSource = new DataSourceBuilder()
         marketplaceAbi.events.OrderCreated.topic,
         marketplaceAbi.events.OrderSuccessful.topic,
         marketplaceAbi.events.OrderCancelled.topic,
-        marketplaceAbi.events.ChangedOwnerCutPerMillion.topic,
       ],
     },
   })
@@ -167,7 +174,6 @@ export const dataSource = new DataSourceBuilder()
         erc721BidAbi.events.BidAccepted.topic,
         erc721BidAbi.events.BidCreated.topic,
         erc721BidAbi.events.BidCancelled.topic,
-        erc721BidAbi.events.ChangedOwnerCutPerMillion.topic,
       ],
     },
   })

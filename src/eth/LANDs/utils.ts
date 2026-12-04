@@ -1,3 +1,4 @@
+import { toAsciiLowerCase } from "../../common/utils/text";
 import { BlockData } from "../processor";
 import { Contract as LANDRegistryContract } from "../../abi/LANDRegistry";
 import { Estate, NFT, Parcel } from "../../model";
@@ -49,7 +50,7 @@ export function getEstateImage(estate: Estate): string {
 export function getParcelText(parcel: Parcel, name: string): string {
   let text = parcel.x.toString() + "," + parcel.y.toString();
   if (name != "") {
-    text += "," + name.toLowerCase();
+    text += "," + toAsciiLowerCase(name);
   }
   return text;
 }

@@ -1,4 +1,5 @@
 import { AccountsDayData, Item, Network, Sale, SaleType } from "../../model";
+import { Context } from "../processor";
 
 export function updateUniqueAndMythicItemsSet(
   uniqueAndMythicItems: string[],
@@ -49,6 +50,28 @@ export function updateUniqueCollectionsSalesSet(
 }
 
 // AccountsDayData
+export function getAccountsDayDataId(timestamp: bigint, address: string): string {
+  const dayID = timestamp / BigInt(86400); // unix timestamp for start of day / 86400 giving a unique day index
+  return dayID.toString() + "-" + address;
+}
+
+/**
+ * Reads an account's day from the store into the batch, unless the batch already holds it. Without
+ * it, the day would start from zero in every batch and its upsert would replace what earlier batches
+ * counted.
+ */
+export async function loadAccountsDayData(
+  ctx: Context,
+  accountsDayDatas: Map<string, AccountsDayData>,
+  timestamp: bigint,
+  address: string
+): Promise<void> {
+  const id = getAccountsDayDataId(timestamp, address);
+  if (accountsDayDatas.has(id)) return;
+  const stored = await ctx.store.get(AccountsDayData, id);
+  if (stored) accountsDayDatas.set(id, stored);
+}
+
 export function getOrCreateAccountsDayData(
   accountsDayDatas: Map<string, AccountsDayData>,
   timestamp: bigint,
@@ -56,7 +79,7 @@ export function getOrCreateAccountsDayData(
 ): AccountsDayData {
   const dayID = timestamp / BigInt(86400); // unix timestamp for start of day / 86400 giving a unique day index
   const dayStartTimestamp = dayID * BigInt(86400);
-  const accountsDayDataId = dayID.toString() + "-" + address;
+  const accountsDayDataId = getAccountsDayDataId(timestamp, address);
 
   let accountsDayData = accountsDayDatas.get(accountsDayDataId);
   if (!accountsDayData) {

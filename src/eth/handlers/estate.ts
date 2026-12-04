@@ -1,3 +1,4 @@
+import { toAsciiLowerCase } from "../../common/utils/text";
 import { BlockData } from "../processor";
 import { Network } from "@dcl/schemas";
 import {
@@ -64,7 +65,7 @@ export function handleCreateEstate(
 
     const nft = nfts.get(id) || new NFT({ id, network: ModelNetwork.ETHEREUM });
     nft.name = estateData.name;
-    nft.searchText = estateData.name?.toLowerCase();
+    nft.searchText = estateData.name && toAsciiLowerCase(estateData.name);
 
     nft.createdAt = BigInt(block.header.timestamp / 1000);
     nft.updatedAt = BigInt(block.header.timestamp / 1000);
@@ -290,7 +291,7 @@ export function handleUpdate(
       nft = new NFT({ id, network: ModelNetwork.ETHEREUM });
     }
     nft.name = estateData.name;
-    nft.searchText = estateData.name?.toLowerCase();
+    nft.searchText = estateData.name && toAsciiLowerCase(estateData.name);
     nft.updatedAt = BigInt(block.header.timestamp / 1000);
 
     nfts.set(id, nft);

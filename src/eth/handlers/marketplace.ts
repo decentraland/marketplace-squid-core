@@ -83,6 +83,7 @@ export function handleOrderCreated(
     order.createdAt = timestamp;
     order.updatedAt = timestamp;
 
+    const createdAgain = nft.activeOrder?.id === orderId;
     if (nft.activeOrder) {
       const oldOrder = orders.get(nft.activeOrder.id);
       if (oldOrder) {
@@ -95,6 +96,10 @@ export function handleOrderCreated(
     updateNFTOrderProperties(nft, order);
 
     buildCountFromOrder(order, counts);
+    // The subgraph stores the new order before it cancels the NFT's active one. An order created
+    // again with the active one's id (same seller, NFT and price in the same block) is that one, so
+    // it ends cancelled, while the NFT keeps it as its open order.
+    if (createdAgain) cancelActiveOrder(order, timestamp);
     orders.set(orderId, order);
   } else {
     console.log(`ERROR: NFT not found for order created ${nftId}`);
@@ -113,7 +118,8 @@ export async function handleOrderSuccessful(
   analytics: Map<string, AnalyticsDayData>,
   counts: Map<string, Count>,
   sales: Map<string, Sale>,
-  items: Map<string, Item>
+  items: Map<string, Item>,
+  feesCollector: string | null = null
 ): Promise<void> {
   const { assetId, buyer, id, nftAddress, seller, totalPrice } = event;
   const category = getCategory(Network.ETHEREUM, nftAddress);
@@ -170,7 +176,8 @@ export async function handleOrderSuccessful(
     accounts,
     analytics,
     counts,
-    items
+    items,
+    feesCollector
   );
 }
 

@@ -91,7 +91,8 @@ export async function handleBidAccepted(
   analytics: Map<string, AnalyticsDayData>,
   counts: Map<string, Count>,
   sales: Map<string, Sale>,
-  items: Map<string, Item>
+  items: Map<string, Item>,
+  feesCollector: string | null = null
 ): Promise<void> {
   const { _bidder, _tokenAddress, _tokenId, _fee, _id, _price, _seller } =
     event;
@@ -135,7 +136,8 @@ export async function handleBidAccepted(
       accounts,
       analytics,
       counts,
-      items
+      items,
+      feesCollector
     );
   } else {
     console.log("ERROR: NFT not found for bid in accepted: ", id);

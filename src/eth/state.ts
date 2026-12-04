@@ -1,13 +1,12 @@
-import { ChainId, Network } from "@dcl/schemas";
+import { Network } from "@dcl/schemas";
 import { getCategory } from "../common/utils/category";
 import { EthereumInMemoryState } from "./types";
 import { Category } from "../model";
 import { getAddresses } from "../common/utils/addresses";
-import { Contract as MarketplaceContract } from "../abi/Marketplace";
-import { Contract as ERC721BidContract } from "../abi/ERC721Bid";
+import { functions as marketplaceFunctions } from "../abi/Marketplace";
+import { functions as bidFunctions } from "../abi/ERC721Bid";
 import { Context } from "./processor";
 import { BlockData } from "./processor";
-import { startBlockByNetwork } from "./data/contracts/start-blocks";
 import { createFeeCache } from "../common/utils/feeCache";
 import { Contract as OffChainMarketplaceContract } from "../abi/DecentralandMarketplaceEthereum";
 
@@ -117,61 +116,83 @@ export const getOffChainMarketplaceFeeRate = async (
   return feeRate;
 };
 
-export let marketplaceOwnerCutPerMillion: bigint | null = null;
-export let bidOwnerCutPerMillion: bigint | null = null;
+export type SaleFees = { ownerCutPerMillion: bigint; owner: string };
+const saleFees = new Map<string, Promise<SaleFees>>();
 
-export const getMarketplaceOwnerCutPerMillion = () => {
-  return marketplaceOwnerCutPerMillion;
-};
+type ViewFunction<T> = { encode(args: {}): string; decodeResult(result: string): T };
 
-export const getBidOwnerCutPerMillion = () => {
-  return bidOwnerCutPerMillion;
-};
+/**
+ * A view call on the block a sale's log came from, named by its hash (EIP-1898) rather than its
+ * height: near the unfinalized tip, a node asked by height can answer from another branch. A node
+ * that does not hold that block, or no longer as canonical, fails the call, so the batch is retried.
+ */
+async function callAtBlock<T>(
+  ctx: Context,
+  block: BlockData,
+  address: string,
+  func: ViewFunction<T>
+): Promise<T> {
+  const result: string = await ctx._chain.client.call("eth_call", [
+    { to: address, data: func.encode({}) },
+    { blockHash: block.header.hash, requireCanonical: true },
+  ]);
+  return func.decodeResult(result);
+}
 
-export const setMarketplaceOwnerCutPerMillion = (value: bigint) => {
-  marketplaceOwnerCutPerMillion = value;
-};
+/**
+ * Whether a call failed because the contract's execution reverted: the EVM's revert code, or a node
+ * that answers a revert as "execution reverted" under a generic code. Not a block that was reverted,
+ * a missing state or a connection problem, which a retry can get past.
+ */
+function isRevert(error: unknown): boolean {
+  const { name, code, message } = (error ?? {}) as {
+    name?: string;
+    code?: number;
+    message?: string;
+  };
+  return (
+    name === "RpcError" &&
+    (code === 3 || /^execution reverted\b/i.test(message ?? ""))
+  );
+}
 
-export const setBidOwnerCutPerMillion = (value: bigint) => {
-  bidOwnerCutPerMillion = value;
-};
-
-const getContractOwnerCutPerMillion = async (
+/**
+ * The cut a Marketplace or ERC721Bid sale pays and the owner who collects it, as the subgraphs read
+ * them: the contract's ownerCutPerMillion() and owner() at the sale's block. Read for that block
+ * rather than followed through events, so the same block gets the same values whether this process
+ * has run since earlier blocks, has just started, or processes it again after a reorg. Kept per
+ * block hash, as a block can hold several sales; a failed read is not kept, so the next try reads
+ * again.
+ */
+export const getSaleFees = (
   ctx: Context,
   block: BlockData,
   contract: "Marketplace" | "ERC721Bid"
-) => {
+): Promise<SaleFees> => {
   const addresses = getAddresses(Network.ETHEREUM);
-  const c =
-    contract === "ERC721Bid"
-      ? new ERC721BidContract(ctx, block.header, addresses.Marketplace)
-      : new MarketplaceContract(ctx, block.header, addresses.Marketplace);
-
-  const value = await c.ownerCutPerMillion();
-  if (contract === "Marketplace") {
-    marketplaceOwnerCutPerMillion = value;
-  } else {
-    bidOwnerCutPerMillion = value;
+  const key = `${contract}-${block.header.hash}`;
+  let fees = saleFees.get(key);
+  if (!fees) {
+    if (saleFees.size >= 1000) saleFees.clear();
+    const address =
+      contract === "ERC721Bid" ? addresses.ERC721Bid : addresses.Marketplace;
+    const functions = contract === "ERC721Bid" ? bidFunctions : marketplaceFunctions;
+    fees = (async () => {
+      const [ownerCutPerMillion, owner] = await Promise.all([
+        callAtBlock(ctx, block, address, functions.ownerCutPerMillion).catch(
+          (error) => {
+            // The marketplace subgraph takes a cut the contract reverts on as none. Any other
+            // failure is the node's, and the cut it would hide is real.
+            if (contract === "Marketplace" && isRevert(error)) return BigInt(0);
+            throw error;
+          }
+        ),
+        callAtBlock(ctx, block, address, functions.owner),
+      ]);
+      return { ownerCutPerMillion, owner };
+    })();
+    saleFees.set(key, fees);
+    fees.catch(() => saleFees.delete(key));
   }
-};
-
-export const getOwnerCutsValues = async (ctx: Context, block: BlockData) => {
-  const chainId = process.env.ETHEREUM_CHAIN_ID || ChainId.ETHEREUM_MAINNET;
-  if (marketplaceOwnerCutPerMillion === null) {
-    const marketplaceContractCreation =
-      startBlockByNetwork[chainId].MarketplaceProxy;
-    if (block.header.height >= marketplaceContractCreation) {
-      await getContractOwnerCutPerMillion(ctx, block, "Marketplace");
-    }
-  }
-  if (bidOwnerCutPerMillion === null) {
-    const bidERC721Creation = startBlockByNetwork[chainId].ERC721Bid;
-    if (block.header.height >= bidERC721Creation) {
-      await getContractOwnerCutPerMillion(ctx, block, "ERC721Bid");
-    }
-  }
-  return {
-    marketplaceOwnerCutPerMillion,
-    bidOwnerCutPerMillion,
-  };
+  return fees;
 };

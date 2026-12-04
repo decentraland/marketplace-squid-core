@@ -1,3 +1,4 @@
+import { toAsciiLowerCase } from "../../../../common/utils/text";
 import { ChainId, Network } from "@dcl/schemas";
 import {
   Collection,
@@ -161,8 +162,9 @@ export function setItemWearableSearchFields(
   if (metadata && metadata.wearable) {
     const wearable = wearables.get(metadata.wearable.id);
     if (wearable) {
-      item.searchText =
-        `${wearable.name} ${wearable.description}`.toLowerCase();
+      item.searchText = toAsciiLowerCase(
+        `${wearable.name} ${wearable.description}`
+      );
       item.searchIsWearableHead = isWearableHead(wearable.category);
       item.searchIsWearableAccessory = isWearableAccessory(wearable.category);
       item.searchWearableCategory = wearable.category;
@@ -193,7 +195,9 @@ export function setNFTWearableSearchFields(
     const wearable = metadata.wearable;
 
     if (wearable) {
-      nft.searchText = `${wearable.name} ${wearable.description}`;
+      nft.searchText = toAsciiLowerCase(
+        `${wearable.name} ${wearable.description}`
+      );
       nft.searchItemType = nft.itemType;
       nft.searchIsWearableHead = isWearableHead(wearable.category);
       nft.searchIsWearableAccessory = isWearableAccessory(wearable.category);

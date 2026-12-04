@@ -1,3 +1,4 @@
+import { toAsciiLowerCase } from "../../common/utils/text";
 import { Network } from "@dcl/schemas";
 import { NameRegisteredEventArgs } from "../../abi/DCLRegistrar";
 import { getAddresses } from "../../common/utils/addresses";
@@ -58,7 +59,7 @@ export function handleNameRegistered(
   const nft = nfts.get(id) || new NFT({ id });
   nft.name = ens.subdomain;
   nft.network = ModelNetwork.ETHEREUM;
-  nft.searchText = ens.subdomain.toLowerCase();
+  nft.searchText = toAsciiLowerCase(ens.subdomain);
   nfts.set(id, nft);
 
   createOrLoadAccount(accounts, _caller);

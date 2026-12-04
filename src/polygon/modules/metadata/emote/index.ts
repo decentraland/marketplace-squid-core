@@ -1,3 +1,4 @@
+import { toAsciiLowerCase } from "../../../../common/utils/text";
 import {
   Emote,
   EmoteCategory,
@@ -125,7 +126,9 @@ export function setItemEmoteSearchFields(
     if (metadata.emote) {
       let emote = emotes.get(metadata.emote.id);
       if (emote) {
-        item.searchText = `${emote.name} ${emote.description}`.toLowerCase();
+        item.searchText = toAsciiLowerCase(
+          `${emote.name} ${emote.description}`
+        );
         item.searchEmoteCategory = emote.category;
         item.searchEmoteLoop = emote.loop;
         item.searchEmoteBodyShapes = emote.bodyShapes;
@@ -156,7 +159,9 @@ export function setNFTEmoteSearchFields(
     if (metadata.emote) {
       const emote = metadata.emote
       if (emote) {
-        nft.searchText = `${emote.name} ${emote.description}`.toLowerCase();
+        nft.searchText = toAsciiLowerCase(
+          `${emote.name} ${emote.description}`
+        );
         nft.searchEmoteCategory = emote.category;
         nft.searchEmoteLoop = emote.loop;
         nft.searchEmoteBodyShapes = emote.bodyShapes;

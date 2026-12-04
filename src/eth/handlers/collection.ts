@@ -9,7 +9,10 @@ export function handleInitializeWearablesV1(counts: Map<string, Count>): void {
 
   const collectionsV1 = Object.values(addresses.collections);
 
-  if (count.started) {
+  // Once, the first time, as the subgraph does. Its own `started` flag cannot tell here: the count is
+  // created started, as the marketplace subgraph creates it. Nothing else counts collections on
+  // Ethereum, so none counted yet means the first time.
+  if (count.collectionTotal === 0) {
     count.collectionTotal += collectionsV1.length;
   }
 
