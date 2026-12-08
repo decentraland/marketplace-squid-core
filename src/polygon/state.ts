@@ -55,11 +55,6 @@ export type FeesCollectorContractData = {
 
 export type MarketplaceV2ContractData = FeesCollectorContractData;
 
-export type BidContractData = {
-  ownerCutPerMillion: bigint | undefined;
-  owner: string | undefined;
-};
-
 export type BidV2ContractData = FeesCollectorContractData;
 
 export let marketplaceContractData: MarketplaceContractData = {
