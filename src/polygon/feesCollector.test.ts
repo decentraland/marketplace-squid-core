@@ -243,7 +243,7 @@ describe("getMarketplaceV2ContractData and getBidV2ContractData", () => {
     });
   });
 
-  describe("when the sale is in the block where MarketplaceV2 was deployed or before", () => {
+  describe("when the sale is before MarketplaceV2's start block", () => {
     let data: Awaited<ReturnType<typeof getMarketplaceV2ContractData>>;
 
     beforeEach(async () => {
@@ -261,6 +261,20 @@ describe("getMarketplaceV2ContractData and getBidV2ContractData", () => {
         undefined,
         undefined,
       ]);
+    });
+  });
+
+  describe("when the sale is in BidV2's start block, the one it was deployed in", () => {
+    const BIDV2_START = 22_913_743;
+
+    beforeEach(async () => {
+      chain(BidV2Mock);
+      await getBidV2ContractData(ctx, blockAt(BIDV2_START));
+    });
+
+    // There is no BidV2 before that block, so the block before the sale's has nothing to read.
+    it("should read that block rather than the one before it", () => {
+      expect(BidV2Mock.mock.calls[0][1].height).toBe(BIDV2_START);
     });
   });
 

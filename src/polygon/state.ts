@@ -310,8 +310,10 @@ type FeesCollectorContract = {
  * A cold cache is seeded from the block BEFORE the sale's: state at N is post-block, so an update later
  * in N would leak into a sale earlier in it. Updates earlier in N have already been replayed into the
  * fields that are present, so the missing ones are exactly those nothing changed before this sale.
+ * A sale in the contract's start block itself reads that block, since there may be no state before it
+ * to read (BidV2's start block is the one it was deployed in).
  * A failed read throws, failing the batch so it is retried: carrying on would skip the sale for good.
- * Before the contract exists there is nothing to read and no sale, so the fields stay undefined.
+ * Before the start block there is nothing to read and no sale, so the fields stay undefined.
  */
 const getFeesCollectorContractData = async (
   name: string,
@@ -326,10 +328,11 @@ const getFeesCollectorContractData = async (
     (feesCollectorCutPerMillion === undefined ||
       feesCollector === undefined ||
       royaltiesCutPerMillion === undefined) &&
-    block.height - 1 >= startBlock
+    block.height >= startBlock
   ) {
     console.log(`INFO: Fetching ${name} contract data for first time`);
-    const c = connect({ ...block, height: block.height - 1 });
+    const readAt = Math.max(block.height - 1, startBlock);
+    const c = connect({ ...block, height: readAt });
     const [chainCut, chainCollector, chainRoyaltiesCut] = await Promise.all([
       c.feesCollectorCutPerMillion(),
       c.feesCollector(),
@@ -338,7 +341,7 @@ const getFeesCollectorContractData = async (
       // Rethrown so the batch retries. Logged with the height so an RPC that cannot serve this
       // historical state shows up as the same block failing again, not as a silent stall.
       console.log(
-        `ERROR: could not read ${name} contract data at block ${block.height - 1}: ${e.message}`
+        `ERROR: could not read ${name} contract data at block ${readAt}: ${e.message}`
       );
       throw e;
     });
