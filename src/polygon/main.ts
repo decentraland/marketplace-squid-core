@@ -1571,8 +1571,8 @@ run(dataSource, db, async (simpleCtx) => {
             block,
             log.transactionHash,
             marketplaceContractData,
-            // Resolved here, in log order, so the fee updates before this sale are applied and the
-            // ones after it are not.
+            // Read by the handler, and only for a MarketplaceV2 sale, while this sale is handled: in log
+            // order, so the fee updates before it are applied and the ones after it are not.
             () => getMarketplaceV2ContractData(ctx, block.header),
             storedData,
             inMemoryData
