@@ -23,7 +23,6 @@ export const getBatchInMemoryState: () => EthereumInMemoryState = () => ({
   analyticsIds: new Set(),
   transferEvents: new Map(),
   estateEvents: [],
-  parcelEvents: [],
   ensEvents: [],
   markteplaceEvents: [],
   bidIds: new Set(),

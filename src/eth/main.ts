@@ -246,7 +246,6 @@ run(dataSource, db, async (simpleCtx) => {
       estateTokenIds,
       landTokenIds,
       ensTokenIds,
-      parcelEvents,
       tokenIds,
       transfers,
       bidIds,
@@ -435,10 +434,13 @@ run(dataSource, db, async (simpleCtx) => {
             } else if (log.address === addresses.LANDRegistry) {
               const event = landRegistryABI.events.Update.decode(log);
               landTokenIds.add(event.assetId);
-              parcelEvents.push({
+              // With the rest, in log order: a parcel's update sets its NFT's updatedAt, so applied
+              // after the batch's transfers it would take updatedAt back to before a later transfer.
+              markteplaceEvents.push({
                 topic,
                 event,
                 block,
+                log,
               });
             }
             break;
@@ -1062,6 +1064,19 @@ run(dataSource, db, async (simpleCtx) => {
           datas
         );
       } else if (
+        // The same signature as the estates' Update, so it is told apart by the emitting contract.
+        topic === landRegistryABI.events.Update.topic &&
+        log.address === addresses.LANDRegistry
+      ) {
+        handleLandUpdate(
+          event as landRegistryABI.UpdateEventArgs,
+          block,
+          parcels,
+          nfts,
+          landCoordinates,
+          datas
+        );
+      } else if (
         topic === estateRegistryABI.events.AddLand.topic &&
         isAddLandEvent(event as estateRegistryABI.AddLandEventArgs)
       ) {
@@ -1085,13 +1100,6 @@ run(dataSource, db, async (simpleCtx) => {
           accounts,
           landCoordinates
         );
-      }
-    }
-
-    // Parcel events
-    for (const { block, event, topic } of parcelEvents) {
-      if (topic === landRegistryABI.events.Update.topic) {
-        handleLandUpdate(event, block, parcels, nfts, landCoordinates, datas);
       }
     }
 
