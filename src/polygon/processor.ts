@@ -243,6 +243,20 @@ export const dataSource = new DataSourceBuilder()
       ],
     },
   })
+  // MarketplaceV2's and BidV2's fees collector, its cut and the royalties cut, which every order and bid
+  // sale records. Without these the cache keeps the values read when the process started, so after a
+  // change every sale records the old collector until the next restart. BidV2 emits the same three
+  // events with the same signatures, so MarketplaceV2's topics match both.
+  .addLog({
+    where: {
+      address: [addresses.MarketplaceV2, addresses.BidV2],
+      topic0: [
+        MarketplaceV2ABI.events.FeesCollectorSet.topic,
+        MarketplaceV2ABI.events.ChangedFeesCollectorCutPerMillion.topic,
+        MarketplaceV2ABI.events.ChangedRoyaltiesCutPerMillion.topic,
+      ],
+    },
+  })
   .addLog({
     where: {
       address: addresses.CreditsManager,

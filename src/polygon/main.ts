@@ -81,8 +81,6 @@ import {
   getMarketplaceContractData,
   getMarketplaceV2ContractData,
   getStoreContractData,
-  setBidOwnerCutPerMillion,
-  setMarketplaceOwnerCutPerMillion,
   beginFeeBatch,
   endFeeBatch,
 } from "./state";
@@ -595,17 +593,13 @@ run(dataSource, db, async (simpleCtx) => {
     }
 
     // ⚡ OPTIMIZATION: Pre-fetch contract data ONCE at the beginning of the batch
-    // These are cached after first call, so we just ensure they're loaded
+    // These are cached after first call, so we just ensure they're loaded. MarketplaceV2's and BidV2's
+    // are not: each sale resolves them in log order in the second pass, so fee updates apply.
     const lastBlockHeader = ctx.blocks[ctx.blocks.length - 1].header;
-    const [
-      cachedMarketplaceData,
-      cachedMarketplaceV2Data,
-      cachedBidV2Data,
-    ] = await Promise.all([
-      getMarketplaceContractData(ctx, lastBlockHeader),
-      getMarketplaceV2ContractData(ctx, lastBlockHeader),
-      getBidV2ContractData(ctx, lastBlockHeader),
-    ]);
+    const cachedMarketplaceData = await getMarketplaceContractData(
+      ctx,
+      lastBlockHeader
+    );
 
     // ⚡ OPTIMIZATION: Single pre-processing loop for all indexing needs
     // Previously we had 3 separate loops - now fused into 1
@@ -884,8 +878,6 @@ run(dataSource, db, async (simpleCtx) => {
               block,
               log,
               marketplaceContractData: cachedMarketplaceData,
-              marketplaceV2ContractData: cachedMarketplaceV2Data,
-              bidV2ContractData: cachedBidV2Data,
             });
             break;
 
@@ -918,8 +910,6 @@ run(dataSource, db, async (simpleCtx) => {
               block,
               log,
               marketplaceContractData: cachedMarketplaceData,
-              marketplaceV2ContractData: cachedMarketplaceV2Data,
-              bidV2ContractData: cachedBidV2Data,
             });
             break;
           }
@@ -942,8 +932,6 @@ run(dataSource, db, async (simpleCtx) => {
               block,
               log,
               marketplaceContractData: cachedMarketplaceData,
-              marketplaceV2ContractData: cachedMarketplaceV2Data,
-              bidV2ContractData: cachedBidV2Data,
             });
             break;
           }
@@ -959,8 +947,6 @@ run(dataSource, db, async (simpleCtx) => {
               block,
               log,
               marketplaceContractData: cachedMarketplaceData,
-              marketplaceV2ContractData: cachedMarketplaceV2Data,
-              bidV2ContractData: cachedBidV2Data,
             });
             break;
           }
@@ -988,8 +974,6 @@ run(dataSource, db, async (simpleCtx) => {
               block,
               log,
               marketplaceContractData: cachedMarketplaceData,
-              marketplaceV2ContractData: cachedMarketplaceV2Data,
-              bidV2ContractData: cachedBidV2Data,
             });
             break;
           }
@@ -1009,8 +993,6 @@ run(dataSource, db, async (simpleCtx) => {
               block,
               log,
               marketplaceContractData: cachedMarketplaceData,
-              marketplaceV2ContractData: cachedMarketplaceV2Data,
-              bidV2ContractData: cachedBidV2Data,
             });
             break;
           }
@@ -1018,7 +1000,10 @@ run(dataSource, db, async (simpleCtx) => {
           case OffChainMarketplaceABI.events.FeeRateUpdated.topic:
           case OffChainMarketplaceABI.events.RoyaltiesRateUpdated.topic:
           case CollectionStoreABI.events.SetFee.topic:
-          case CollectionStoreABI.events.SetFeeOwner.topic: {
+          case CollectionStoreABI.events.SetFeeOwner.topic:
+          case MarketplaceV2ABI.events.FeesCollectorSet.topic:
+          case MarketplaceV2ABI.events.ChangedFeesCollectorCutPerMillion.topic:
+          case MarketplaceV2ABI.events.ChangedRoyaltiesCutPerMillion.topic: {
             // Queued, not applied: pass two replays fee updates in log order (utils/feeUpdates).
             const queued = queueFeeUpdate(topic, log, block);
             if (!queued) {
@@ -1027,23 +1012,6 @@ run(dataSource, db, async (simpleCtx) => {
               throw new Error(`Fee update topic ${topic} is not handled by queueFeeUpdate`);
             }
             events.push(queued);
-            break;
-          }
-          case MarketplaceV2ABI.events.ChangedFeesCollectorCutPerMillion.topic:
-          case ERC721BidABI.events.ChangedOwnerCutPerMillion.topic: {
-            if (log.address === addresses.Marketplace) {
-              const event =
-                MarketplaceV2ABI.events.ChangedFeesCollectorCutPerMillion.decode(
-                  log
-                );
-              setMarketplaceOwnerCutPerMillion(
-                event.feesCollectorCutPerMillion
-              );
-            } else {
-              const event =
-                ERC721BidABI.events.ChangedOwnerCutPerMillion.decode(log);
-              setBidOwnerCutPerMillion(event._ownerCutPerMillion);
-            }
             break;
           }
           case CommitteeABI.events.MemberSet.topic: {
@@ -1410,9 +1378,7 @@ run(dataSource, db, async (simpleCtx) => {
       log,
       transaction,
       rarities,
-      bidV2ContractData,
       marketplaceContractData,
-      marketplaceV2ContractData,
     } of events) {
       switch (topic) {
         case CollectionV2ABI.events.SetGlobalMinter.topic:
@@ -1480,6 +1446,9 @@ run(dataSource, db, async (simpleCtx) => {
         case OffChainMarketplaceABI.events.RoyaltiesRateUpdated.topic:
         case CollectionStoreABI.events.SetFee.topic:
         case CollectionStoreABI.events.SetFeeOwner.topic:
+        case MarketplaceV2ABI.events.FeesCollectorSet.topic:
+        case MarketplaceV2ABI.events.ChangedFeesCollectorCutPerMillion.topic:
+        case MarketplaceV2ABI.events.ChangedRoyaltiesCutPerMillion.topic:
           applyFeeUpdate(topic, log, event as FeeUpdateEventArgs);
           break;
         case OffChainMarketplaceABI.events.Traded.topic:
@@ -1592,10 +1561,8 @@ run(dataSource, db, async (simpleCtx) => {
           break;
         }
         case MarketplaceABI.events.OrderSuccessful.topic: {
-          if (!marketplaceContractData || !marketplaceV2ContractData) {
-            console.log(
-              "ERROR: marketplaceContractData or marketplaceV2ContractData not found"
-            );
+          if (!marketplaceContractData) {
+            console.log("ERROR: marketplaceContractData not found");
             break;
           }
           await handleOrderSuccessful(
@@ -1604,7 +1571,9 @@ run(dataSource, db, async (simpleCtx) => {
             block,
             log.transactionHash,
             marketplaceContractData,
-            marketplaceV2ContractData,
+            // Resolved here, in log order, so the fee updates before this sale are applied and the
+            // ones after it are not.
+            await getMarketplaceV2ContractData(ctx, block.header),
             storedData,
             inMemoryData
           );
@@ -1631,16 +1600,14 @@ run(dataSource, db, async (simpleCtx) => {
           break;
         }
         case ERC721BidABI.events.BidAccepted.topic: {
-          if (!bidV2ContractData) {
-            console.log("ERROR: bidV2ContractData not found");
-            break;
-          }
           await handleBidAccepted(
             ctx,
             event as ERC721BidABI.BidAcceptedEventArgs,
             block,
             log.transactionHash,
-            bidV2ContractData,
+            // Resolved here, in log order, so the fee updates before this sale are applied and the
+            // ones after it are not.
+            await getBidV2ContractData(ctx, block.header),
             storedData,
             inMemoryData
           );

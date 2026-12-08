@@ -27,12 +27,7 @@ import {
   Wearable,
   SquidRouterOrder,
 } from "../model";
-import {
-  BidContractData,
-  BidV2ContractData,
-  MarketplaceContractData,
-  MarketplaceV2ContractData,
-} from "./state";
+import { MarketplaceContractData } from "./state";
 import { TransferGiftCandidate } from "../common/utils/events";
 
 export type PolygonInMemoryState = {
@@ -103,8 +98,6 @@ export type PolygonInMemoryState = {
     transaction?: Transaction & { input: string };
     rarities?: Map<string, Rarity>;
     marketplaceContractData?: MarketplaceContractData;
-    marketplaceV2ContractData?: MarketplaceV2ContractData;
-    bidV2ContractData?: BidV2ContractData;
   }[];
   committeeEvents: CommitteeABI.MemberSetEventArgs[];
 };

@@ -46,40 +46,26 @@ export type MarketplaceContractData = {
   owner: string | undefined;
 };
 
-export type MarketplaceV2ContractData = {
+/** The fee configuration MarketplaceV2 and BidV2 each charge a sale with. */
+export type FeesCollectorContractData = {
   feesCollectorCutPerMillion: bigint | undefined;
   feesCollector: string | undefined;
   royaltiesCutPerMillion: bigint | undefined;
 };
+
+export type MarketplaceV2ContractData = FeesCollectorContractData;
 
 export type BidContractData = {
   ownerCutPerMillion: bigint | undefined;
   owner: string | undefined;
 };
 
-export type BidV2ContractData = {
-  feesCollectorCutPerMillion: bigint | undefined;
-  feesCollector: string | undefined;
-  royaltiesCutPerMillion: bigint | undefined;
-};
+export type BidV2ContractData = FeesCollectorContractData;
 
 export let marketplaceContractData: MarketplaceContractData = {
   ownerCutPerMillion: undefined,
   owner: undefined,
 };
-
-export let marketplaceV2ContractData: MarketplaceV2ContractData = {
-  feesCollectorCutPerMillion: undefined,
-  feesCollector: undefined,
-  royaltiesCutPerMillion: undefined,
-};
-
-export let bidV2ContractData: BidV2ContractData = {
-  feesCollectorCutPerMillion: undefined,
-  feesCollector: undefined,
-  royaltiesCutPerMillion: undefined,
-};
-
 
 export type OffChainMarketplaceContractData = {
   feeCollector: string | undefined;
@@ -114,17 +100,41 @@ const storeFeeCache = createFeeCache<StoreContractData>(
   })
 );
 
-/** Opens a batch on every fee cache: the marketplaces' and the store's. */
+/**
+ * MarketplaceV2's and BidV2's fee configuration, keyed by contract address, lowercased. Every order and
+ * bid sale records the fees collector, its cut and the royalties cut in force when it happened, so the
+ * values are kept current from the contracts' own update events, staged like the others.
+ */
+const feesCollectorFeeCache = createFeeCache<FeesCollectorContractData>(
+  () => ({
+    feesCollectorCutPerMillion: undefined,
+    feesCollector: undefined,
+    royaltiesCutPerMillion: undefined,
+  }),
+  (base, patch) => ({
+    feesCollectorCutPerMillion:
+      patch.feesCollectorCutPerMillion ?? base.feesCollectorCutPerMillion,
+    feesCollector: patch.feesCollector ?? base.feesCollector,
+    royaltiesCutPerMillion: patch.royaltiesCutPerMillion ?? base.royaltiesCutPerMillion,
+  })
+);
+
+/** Opens a batch on every fee cache: the marketplaces', the store's, and MarketplaceV2's and BidV2's. */
 export const beginFeeBatch = (fromBlock: number) => {
   offChainMarketplaceFeeCache.begin(fromBlock);
   storeFeeCache.begin(fromBlock);
+  feesCollectorFeeCache.begin(fromBlock);
 };
 
 /** Ends a batch on every fee cache, parking its writes until a later batch starts past `toBlock`. */
 export const endFeeBatch = (toBlock: number) => {
   offChainMarketplaceFeeCache.end(toBlock);
   storeFeeCache.end(toBlock);
+  feesCollectorFeeCache.end(toBlock);
 };
+
+/** Empties MarketplaceV2's and BidV2's cache and any open or pending batch. For tests. */
+export const resetFeesCollectorContractData = () => feesCollectorFeeCache.reset();
 
 /** Empties the committed cache and any open or pending batch. For tests. */
 export const resetOffChainMarketplaceContractData = () =>
@@ -285,31 +295,78 @@ const START_BLOCK_MARKETPLACEV2: Record<number, number> = {
   [ChainId.MATIC_MAINNET]: 22514900,
 };
 
-export const getMarketplaceV2ContractData = async (
+/** The reads behind a cold seed, which MarketplaceV2 and BidV2 both answer. */
+type FeesCollectorContract = {
+  feesCollectorCutPerMillion(): Promise<bigint>;
+  feesCollector(): Promise<string>;
+  royaltiesCutPerMillion(): Promise<bigint>;
+};
+
+/**
+ * A contract's fee configuration in force for a sale in `block`. Once seeded, FeesCollectorSet,
+ * ChangedFeesCollectorCutPerMillion and ChangedRoyaltiesCutPerMillion keep it current, replayed in log
+ * order by the batch's second pass (utils/feeUpdates).
+ *
+ * A cold cache is seeded from the block BEFORE the sale's: state at N is post-block, so an update later
+ * in N would leak into a sale earlier in it. Updates earlier in N have already been replayed into the
+ * fields that are present, so the missing ones are exactly those nothing changed before this sale.
+ * A failed read throws, failing the batch so it is retried: carrying on would skip the sale for good.
+ * Before the contract exists there is nothing to read and no sale, so the fields stay undefined.
+ */
+const getFeesCollectorContractData = async (
+  name: string,
+  contractAddress: string,
+  startBlock: number,
+  connect: (block: Block) => FeesCollectorContract,
+  block: Block
+): Promise<FeesCollectorContractData> => {
+  let { feesCollectorCutPerMillion, feesCollector, royaltiesCutPerMillion } =
+    feesCollectorFeeCache.view(contractAddress);
+  if (
+    (feesCollectorCutPerMillion === undefined ||
+      feesCollector === undefined ||
+      royaltiesCutPerMillion === undefined) &&
+    block.height - 1 >= startBlock
+  ) {
+    console.log(`INFO: Fetching ${name} contract data for first time`);
+    const c = connect({ ...block, height: block.height - 1 });
+    const [chainCut, chainCollector, chainRoyaltiesCut] = await Promise.all([
+      c.feesCollectorCutPerMillion(),
+      c.feesCollector(),
+      c.royaltiesCutPerMillion(),
+    ]).catch((e) => {
+      // Rethrown so the batch retries. Logged with the height so an RPC that cannot serve this
+      // historical state shows up as the same block failing again, not as a silent stall.
+      console.log(
+        `ERROR: could not read ${name} contract data at block ${block.height - 1}: ${e.message}`
+      );
+      throw e;
+    });
+    feesCollectorCutPerMillion ??= chainCut;
+    feesCollector ??= chainCollector;
+    royaltiesCutPerMillion ??= chainRoyaltiesCut;
+    feesCollectorFeeCache.write(contractAddress, {
+      feesCollectorCutPerMillion,
+      feesCollector,
+      royaltiesCutPerMillion,
+    });
+  }
+  return { feesCollectorCutPerMillion, feesCollector, royaltiesCutPerMillion };
+};
+
+/** MarketplaceV2's fee configuration in force for an order sale in `block`. */
+export const getMarketplaceV2ContractData = (
   ctx: Context,
   block: Block
-) => {
-  const contractStartingBlock = START_BLOCK_MARKETPLACEV2[chainId];
-  if (
-    (marketplaceV2ContractData.feesCollectorCutPerMillion === undefined ||
-      marketplaceV2ContractData.feesCollector === undefined ||
-      marketplaceV2ContractData.royaltiesCutPerMillion === undefined) &&
-    block.height >= contractStartingBlock
-  ) {
-    console.log("INFO: Fetching marketplace v2 contract data for first time");
-    const addresses = getAddresses(Network.MATIC);
-    const c = new MarketplaceV2Contract(ctx, block, addresses.MarketplaceV2);
-    try {
-      marketplaceV2ContractData.feesCollectorCutPerMillion =
-        await c.feesCollectorCutPerMillion();
-      marketplaceV2ContractData.feesCollector = await c.feesCollector();
-      marketplaceV2ContractData.royaltiesCutPerMillion =
-        await c.royaltiesCutPerMillion();
-    } catch (e: any) {
-      console.log(`WARN: could not fetch marketplace v2 contract data: ${e.message}`);
-    }
-  }
-  return marketplaceV2ContractData;
+): Promise<MarketplaceV2ContractData> => {
+  const { MarketplaceV2 } = getAddresses(Network.MATIC);
+  return getFeesCollectorContractData(
+    "marketplace v2",
+    MarketplaceV2,
+    START_BLOCK_MARKETPLACEV2[chainId],
+    (at) => new MarketplaceV2Contract(ctx, at, MarketplaceV2),
+    block
+  );
 };
 
 const START_BLOCK_BIDV2: Record<number, number> = {
@@ -317,28 +374,34 @@ const START_BLOCK_BIDV2: Record<number, number> = {
   [ChainId.MATIC_MAINNET]: 22913743,
 };
 
-export const getBidV2ContractData = async (ctx: Context, block: Block) => {
-  const contractStartingBlock = START_BLOCK_BIDV2[chainId];
-  if (
-    (bidV2ContractData.feesCollectorCutPerMillion === undefined ||
-      bidV2ContractData.feesCollector === undefined ||
-      bidV2ContractData.royaltiesCutPerMillion === undefined) &&
-    block.height >= contractStartingBlock
-  ) {
-    console.log("INFO: Fetching bid v2 contract data for first time");
-    const addresses = getAddresses(Network.MATIC);
-    const c = new ERC721BidV2Contract(ctx, block, addresses.BidV2);
-    try {
-      bidV2ContractData.feesCollectorCutPerMillion =
-        await c.feesCollectorCutPerMillion();
-      bidV2ContractData.feesCollector = await c.feesCollector();
-      bidV2ContractData.royaltiesCutPerMillion =
-        await c.royaltiesCutPerMillion();
-    } catch (e: any) {
-      console.log(`WARN: could not fetch bid v2 contract data: ${e.message}`);
-    }
-  }
-  return bidV2ContractData;
+/** BidV2's fee configuration in force for a bid sale in `block`. */
+export const getBidV2ContractData = (
+  ctx: Context,
+  block: Block
+): Promise<BidV2ContractData> => {
+  const { BidV2 } = getAddresses(Network.MATIC);
+  return getFeesCollectorContractData(
+    "bid v2",
+    BidV2,
+    START_BLOCK_BIDV2[chainId],
+    (at) => new ERC721BidV2Contract(ctx, at, BidV2),
+    block
+  );
+};
+
+/** Records a FeesCollectorSet from MarketplaceV2 or BidV2. */
+export const setFeesCollector = (contractAddress: string, value: string) => {
+  feesCollectorFeeCache.write(contractAddress, { feesCollector: value });
+};
+
+/** Records a ChangedFeesCollectorCutPerMillion from MarketplaceV2 or BidV2. */
+export const setFeesCollectorCutPerMillion = (contractAddress: string, value: bigint) => {
+  feesCollectorFeeCache.write(contractAddress, { feesCollectorCutPerMillion: value });
+};
+
+/** Records a ChangedRoyaltiesCutPerMillion from MarketplaceV2 or BidV2. */
+export const setRoyaltiesCutPerMillion = (contractAddress: string, value: bigint) => {
+  feesCollectorFeeCache.write(contractAddress, { royaltiesCutPerMillion: value });
 };
 
 export const setStoreFee = (fee: bigint) => {
@@ -347,32 +410,4 @@ export const setStoreFee = (fee: bigint) => {
 
 export const setStoreFeeOwner = (feeOwner: string) => {
   storeFeeCache.write(STORE, { feeOwner });
-};
-
-export let marketplaceOwnerCutPerMillion: bigint | null = null;
-export let marketplaceV2OwnerCutPerMillion: bigint | null = null;
-export let bidOwnerCutPerMillion: bigint | null = null;
-
-export const getMarketplaceOwnerCutPerMillion = () => {
-  return marketplaceOwnerCutPerMillion;
-};
-
-export const getMarketplaceV2OwnerCutPerMillion = () => {
-  return marketplaceV2OwnerCutPerMillion;
-};
-
-export const getBidOwnerCutPerMillion = () => {
-  return bidOwnerCutPerMillion;
-};
-
-export const setMarketplaceOwnerCutPerMillion = (value: bigint) => {
-  marketplaceOwnerCutPerMillion = value;
-};
-
-export const setMarketplaceV2OwnerCutPerMillion = (value: bigint) => {
-  marketplaceV2OwnerCutPerMillion = value;
-};
-
-export const setBidOwnerCutPerMillion = (value: bigint) => {
-  bidOwnerCutPerMillion = value;
 };
