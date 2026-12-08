@@ -317,3 +317,37 @@ describe("BidV2's fee update topics", () => {
     expect(topics.bid).toEqual(topics.marketplace);
   });
 });
+
+// The same logs decoded with both ABIs: equal topics alone would not catch a parameter that moved
+// between the topics and the data.
+describe("a BidV2 fee update decoded with MarketplaceV2's ABI", () => {
+  let decoded: { marketplace: unknown[]; bid: unknown[] };
+
+  beforeEach(() => {
+    const collectorLog = {
+      topics: [FeesCollectorSet.topic, pad(COMMITTEE_MULTISIG), pad(FEE_COLLECTOR_SAFE)],
+      data: "0x",
+    };
+    const cutLog = { topics: [ChangedFeesCollectorCutPerMillion.topic], data: "0x" + word(BigInt(15000)) };
+    const royaltiesLog = {
+      topics: [MarketplaceV2ABI.events.ChangedRoyaltiesCutPerMillion.topic],
+      data: "0x" + word(BigInt(12500)),
+    };
+    decoded = {
+      marketplace: [
+        FeesCollectorSet.decode(collectorLog).newFeesCollector,
+        ChangedFeesCollectorCutPerMillion.decode(cutLog).feesCollectorCutPerMillion,
+        MarketplaceV2ABI.events.ChangedRoyaltiesCutPerMillion.decode(royaltiesLog).royaltiesCutPerMillion,
+      ],
+      bid: [
+        ERC721BidV2ABI.events.FeesCollectorSet.decode(collectorLog)._newFeesCollector,
+        ERC721BidV2ABI.events.ChangedFeesCollectorCutPerMillion.decode(cutLog)._feesCollectorCutPerMillion,
+        ERC721BidV2ABI.events.ChangedRoyaltiesCutPerMillion.decode(royaltiesLog)._royaltiesCutPerMillion,
+      ],
+    };
+  });
+
+  it("should read the same values as BidV2's own ABI", () => {
+    expect(decoded.marketplace).toEqual(decoded.bid);
+  });
+});

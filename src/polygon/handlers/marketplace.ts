@@ -114,7 +114,8 @@ export async function handleOrderSuccessful(
   block: BlockData,
   txHash: string,
   marketplaceContractData: MarketplaceContractData,
-  marketplaceV2ContractData: MarketplaceV2ContractData,
+  // Called only for a MarketplaceV2 sale, so a V1 sale never waits on, or fails with, a V2 read.
+  getMarketplaceV2ContractData: () => Promise<MarketplaceV2ContractData>,
   storedData: PolygonStoredData,
   inMemoryData: PolygonInMemoryState
 ): Promise<void> {
@@ -173,6 +174,7 @@ export async function handleOrderSuccessful(
     feesCollector = marketplaceContractData.owner;
     royaltiesCut = BigInt(0);
   } else {
+    const marketplaceV2ContractData = await getMarketplaceV2ContractData();
     if (
       marketplaceV2ContractData.feesCollector === undefined ||
       marketplaceV2ContractData.feesCollectorCutPerMillion === undefined ||

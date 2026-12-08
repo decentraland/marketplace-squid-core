@@ -1573,7 +1573,7 @@ run(dataSource, db, async (simpleCtx) => {
             marketplaceContractData,
             // Resolved here, in log order, so the fee updates before this sale are applied and the
             // ones after it are not.
-            await getMarketplaceV2ContractData(ctx, block.header),
+            () => getMarketplaceV2ContractData(ctx, block.header),
             storedData,
             inMemoryData
           );
