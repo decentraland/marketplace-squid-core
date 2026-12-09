@@ -15,6 +15,8 @@ const STATE_UNAVAILABLE = [
   /getStateObject \([0-9a-f]*\) error: account 0x[0-9a-f]+ is not found/i,
   /missing trie node/i,
   /header not found/i,
+  // A read pinned by hash (EIP-1898) to a block the node has not reached yet.
+  /header for hash not found/i,
 ];
 
 /** How many times a read is asked again, after a node could not serve it or the connection failed. */
@@ -26,9 +28,15 @@ export const RPC_RETRY_ATTEMPTS = 20;
  */
 export const RPC_RETRY_SCHEDULE = [10, 50, 100, 250, 500, 1000];
 
-/** Whether an RPC error says the node did not hold the state the read asked for. */
-export const isStateUnavailable = (error: RpcErrorInfo): boolean =>
-  STATE_UNAVAILABLE.some((pattern) => pattern.test(error.message ?? ""));
+/**
+ * Whether an RPC error says the node did not hold the state the read asked for. A revert never does,
+ * whatever its reason says: it is the read's own answer.
+ */
+export const isStateUnavailable = (error: RpcErrorInfo): boolean => {
+  const message = error.message ?? "";
+  if (error.code === 3 || /^execution reverted/i.test(message)) return false;
+  return STATE_UNAVAILABLE.some((pattern) => pattern.test(message));
+};
 
 /**
  * The `validateError` of every contract read: a read a node could not serve is asked again (the client

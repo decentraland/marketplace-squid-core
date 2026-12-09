@@ -20,8 +20,20 @@ describe("when telling whether a node did not hold the state", () => {
     expect(isStateUnavailable({ code: -32000, message: "header not found" })).toBe(true);
   });
 
+  it("should say so for a header for hash not found", () => {
+    expect(isStateUnavailable({ code: -32000, message: "header for hash not found" })).toBe(true);
+  });
+
   it("should not say so for a revert", () => {
     expect(isStateUnavailable({ code: 3, message: "execution reverted" })).toBe(false);
+  });
+
+  it("should not say so for a revert whose reason reads like a state error", () => {
+    expect(isStateUnavailable({ code: 3, message: "execution reverted: header not found" })).toBe(false);
+  });
+
+  it("should not say so for a -32000 revert whose reason reads like a state error", () => {
+    expect(isStateUnavailable({ code: -32000, message: "execution reverted: missing trie node" })).toBe(false);
   });
 });
 
@@ -120,8 +132,12 @@ describe("when an RPC client reads through nodes that answer with errors", () =>
       expect(received).toBe(6);
     });
 
-    it("should reject, so the batch fails as it did before", () => {
-      expect(thrown).toBeInstanceOf(Error);
+    it("should reject with a RetryError that keeps the node's message and the call, so the batch fails as it did before", () => {
+      expect(thrown).toBeInstanceOf(RetryError);
+      expect((thrown as Error).message).toContain(STATE_UNAVAILABLE_MESSAGE);
+      expect(thrown).toEqual(
+        expect.objectContaining({ rpcMethod: "eth_call", rpcParams: [{ to: "0x01", data: "0x02" }, "0x1"] })
+      );
     });
   });
 
@@ -143,6 +159,28 @@ describe("when an RPC client reads through nodes that answer with errors", () =>
 
     it("should reject with the RpcError", () => {
       expect(thrown).toBeInstanceOf(RpcError);
+    });
+  });
+
+  describe("and the read reverted with a reason that reads like a state error", () => {
+    let thrown: unknown;
+
+    beforeEach(async () => {
+      answers = [{ error: { code: 3, message: "execution reverted: header not found", data: "0x" } }];
+      thrown = await client
+        .call("eth_call", [{ to: "0x01", data: "0x02" }, "0x1"], {
+          validateError: retryWhenStateUnavailable,
+        })
+        .catch((e) => e);
+    });
+
+    it("should not ask again", () => {
+      expect(received).toBe(1);
+    });
+
+    it("should reject with the RpcError", () => {
+      expect(thrown).toBeInstanceOf(RpcError);
+      expect((thrown as RpcError).code).toBe(3);
     });
   });
 });
