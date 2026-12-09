@@ -25,11 +25,6 @@ export type EthereumInMemoryState = {
     string,
     { event: erc721abi.TransferEventArgs_2; block: BlockData }[]
   >;
-  parcelEvents: {
-    topic: string;
-    event: landRegistryABI.UpdateEventArgs;
-    block: BlockData;
-  }[];
   ensEvents: {
     topic: string;
     event:
@@ -59,7 +54,8 @@ export type EthereumInMemoryState = {
       | estateRegistryABI.CreateEstateEventArgs
       | estateRegistryABI.UpdateEventArgs
       | estateRegistryABI.AddLandEventArgs
-      | estateRegistryABI.RemoveLandEventArgs;
+      | estateRegistryABI.RemoveLandEventArgs
+      | landRegistryABI.UpdateEventArgs;
     block: BlockData;
     log: Log & { transactionHash: string };
   }[];
