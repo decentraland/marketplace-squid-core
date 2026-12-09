@@ -4,6 +4,11 @@ import { portalSource } from "../common/utils/portal";
 import { DataSourceBuilder, FieldSelection } from "@subsquid/evm-stream";
 import * as evmObjects from "@subsquid/evm-objects";
 import { RpcClient } from "@subsquid/rpc-client";
+import {
+  RPC_RETRY_ATTEMPTS,
+  RPC_RETRY_SCHEDULE,
+  retryWhenStateUnavailable,
+} from "../common/utils/rpcRetry";
 import { createLogger, Logger } from "@subsquid/logger";
 import { Store } from "@subsquid/typeorm-store";
 import { getAddresses } from "../common/utils/addresses";
@@ -61,6 +66,8 @@ export const rpc = new RpcClient({
   url: assertNotNull(RPC_ENDPOINT, "RPC_ENDPOINT_ETH is not set"),
   capacity: 100,
   rateLimit: 100,
+  retryAttempts: RPC_RETRY_ATTEMPTS,
+  retrySchedule: RPC_RETRY_SCHEDULE,
 });
 
 export const logger: Logger = createLogger("sqd:eth");
@@ -70,8 +77,11 @@ export const logger: Logger = createLogger("sqd:eth");
 export const chainContext = {
   _chain: {
     client: {
+      // A read a node could not serve is asked again; see retryWhenStateUnavailable.
       call: <T = any>(method: string, params?: unknown[]): Promise<T> =>
-        rpc.call<T>(method, params as any[]),
+        rpc.call<T>(method, params as any[], {
+          validateError: retryWhenStateUnavailable,
+        }),
     },
   },
 };
